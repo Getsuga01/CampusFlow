@@ -1,0 +1,291 @@
+<script>
+/* ============================================================
+   ACESSO — tela de login/cadastro local (modo demonstração).
+   Contas ficam no localStorage deste navegador; a senha é
+   guardada apenas como hash SHA-256 (WebCrypto). A sessão usa
+   TOKEN assinado no formato JWT (HS256): header.payload.sig,
+   com validade de 7 dias, renovação deslizante e verificação
+   de assinatura a cada carregamento. Em produção, trocar por
+   Supabase Auth (JWT real + RLS com auth.uid()) — ver README.md.
+   ============================================================ */
+const ACC_KEY = 'campusflow_accounts_v1';
+const SESS_KEY = 'campusflow_session_v1';
+const SIG_KEY = 'campusflow_sig_v1';
+const GUARD_KEY = 'campusflow_login_guard_v1';
+const TOKEN_TTL = 7 * 24 * 60 * 60 * 1000; // validade do token: 7 dias
+const LOGIN_LOCK_MS = 30000;               // bloqueio após 5 falhas
+function loadAccounts() { try { return JSON.parse(localStorage.getItem(ACC_KEY)) || []; } catch (e) { return []; } }
+function saveAccounts(a) { localStorage.setItem(ACC_KEY, JSON.stringify(a)); }
+async function hashPass(p) {
+  if (window.crypto && crypto.subtle && crypto.subtle.digest) {
+    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('campusflow:' + p));
+    return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
+  }
+  let h = 5381;
+  for (let i = 0; i < p.length; i++) h = ((h << 5) + h + p.charCodeAt(i)) | 0;
+  return 'fnv' + (h >>> 0).toString(16);
+}
+
+/* ---------- Tokens de sessão (JWT-like, HS256) ---------- */
+function b64urlFromBytes(u8) {
+  let s = '';
+  u8.forEach(c => { s += String.fromCharCode(c); });
+  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+function b64urlJson(o) { return b64urlFromBytes(new TextEncoder().encode(JSON.stringify(o))); }
+function strFromB64url(s) {
+  s = s.replace(/-/g, '+').replace(/_/g, '/');
+  while (s.length % 4) s += '=';
+  const bin = atob(s);
+  const u8 = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+  return new TextDecoder().decode(u8);
+}
+function randHex(nBytes) {
+  const u8 = new Uint8Array(nBytes);
+  (window.crypto && crypto.getRandomValues) ? crypto.getRandomValues(u8) : u8.forEach((_, i) => { u8[i] = Math.floor(Math.random() * 256); });
+  return [...u8].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+/* Segredo de assinatura exclusivo deste navegador — se outro
+   dispositivo não o tiver, não consegue forjar tokens válidos. */
+function getSigSecret() {
+  let s = localStorage.getItem(SIG_KEY);
+  if (!s) { s = randHex(32); localStorage.setItem(SIG_KEY, s); }
+  return s;
+}
+async function hmacHex(msg, secret) {
+  if (window.crypto && crypto.subtle) {
+    const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+    const mac = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(msg));
+    return [...new Uint8Array(mac)].map(b => b.toString(16).padStart(2, '0')).join('');
+  }
+  let h1 = 5381, h2 = 52711;
+  const s = secret + ':' + msg;
+  for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); h1 = ((h1 << 5) + h1 + c) | 0; h2 = ((h2 << 7) + h2 + c) | 0; }
+  return (h1 >>> 0).toString(16).padStart(8, '0') + (h2 >>> 0).toString(16).padStart(8, '0');
+}
+/* Comparação em tempo aproximadamente constante (não vaza a
+   assinatura esperada por curto-circuito de string). */
+function safeEq(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+async function issueToken(p) {
+  const now = Date.now();
+  const payload = Object.assign({}, p, { iat: now, exp: now + TOKEN_TTL, jti: 'sess_' + randHex(8) });
+  const head = b64urlJson({ alg: 'HS256', typ: 'JWT' });
+  const body = b64urlJson(payload);
+  return head + '.' + body + '.' + await hmacHex(head + '.' + body, getSigSecret());
+}
+/* Verifica assinatura + validade. Nunca lança: entrada malformada
+   retorna {ok:false, reason} para o gate exibir a mensagem certa. */
+async function verifyToken(tok) {
+  if (typeof tok !== 'string' || tok.split('.').length !== 3) return { ok: false, reason: 'malformed' };
+  const parts = tok.split('.');
+  const expected = await hmacHex(parts[0] + '.' + parts[1], getSigSecret());
+  if (!safeEq(parts[2], expected)) return { ok: false, reason: 'signature' };
+  let payload;
+  try { payload = JSON.parse(strFromB64url(parts[1])); } catch (e) { return { ok: false, reason: 'malformed' }; }
+  if (!payload || typeof payload.exp !== 'number' || payload.exp < Date.now()) return { ok: false, reason: 'expired' };
+  return { ok: true, payload };
+}
+function setSessionToken(tok) { tok ? localStorage.setItem(SESS_KEY, tok) : localStorage.removeItem(SESS_KEY); }
+function clearSession() { localStorage.removeItem(SESS_KEY); }
+/* Lê o token bruto só para EXIBIÇÃO (painel de sessão). */
+function sessionInfo() {
+  const raw = localStorage.getItem(SESS_KEY);
+  if (!raw) return null;
+  let tok = raw;
+  try { const p = JSON.parse(raw); if (p && typeof p === 'object') tok = p.token || ''; } catch (e) { /* já é token puro */ }
+  const parts = tok.split('.');
+  if (parts.length !== 3) return null;
+  try { return { tok, payload: JSON.parse(strFromB64url(parts[1])) }; } catch (e) { return null; }
+}
+/* Valida a sessão e renova deslizantemente (reemite quando resta
+   menos da metade da validade, mantendo o usuário logado em uso). */
+async function getSession() {
+  const raw = localStorage.getItem(SESS_KEY);
+  if (!raw) return null;
+  let tok = raw;
+  try { const p = JSON.parse(raw); if (p && typeof p === 'object') tok = p.token || ''; } catch (e) { /* já é token puro */ }
+  const v = await verifyToken(tok);
+  if (!v.ok) return null;
+  if (v.payload.exp - Date.now() < TOKEN_TTL / 2) {
+    const p = Object.assign({}, v.payload);
+    delete p.iat; delete p.exp; delete p.jti;
+    setSessionToken(await issueToken(p));
+  }
+  return v.payload;
+}
+/* Limitador de tentativas: 5 falhas de login bloqueiam 30s. */
+function loginGuard() { try { return JSON.parse(localStorage.getItem(GUARD_KEY)) || { fails: 0, lockUntil: 0 }; } catch (e) { return { fails: 0, lockUntil: 0 }; } }
+function saveGuard(g) { localStorage.setItem(GUARD_KEY, JSON.stringify(g)); }
+
+/* ---------- Tema ---------- */
+function earlyTheme() {
+  const saved = loadLocalRaw();
+  if (saved && saved.settings && saved.settings.theme === 'dark') document.documentElement.dataset.theme = 'dark';
+}
+function applyTheme() {
+  if ((state.settings && state.settings.theme) === 'dark') document.documentElement.dataset.theme = 'dark';
+  else document.documentElement.removeAttribute('data-theme');
+  const btn = document.getElementById('themeBtn');
+  if (btn) btn.innerHTML = ic((state.settings && state.settings.theme) === 'dark' ? 'sun' : 'moon', 17);
+}
+function toggleTheme() {
+  const dark = (state.settings && state.settings.theme) === 'dark';
+  mutate('settings.set', { patch: { theme: dark ? 'light' : 'dark' } });
+  applyTheme();
+  toast(dark ? 'Tema claro ☀️' : 'Tema escuro 🌙', 'ok');
+}
+
+/* ---------- Gate ---------- */
+let authTab = 'login';
+function renderAuthGate() {
+  const gate = document.getElementById('authGate');
+  gate.hidden = false;
+  gate.innerHTML = `
+  <div class="auth-card">
+    <div class="auth-logo"><span class="logo-badge">${ic('cap', 20)}</span> CampusFlow</div>
+    <div class="auth-sub">Sua vida acadêmica em fluxos — entre para acessar seus quadros ou crie sua conta de estudante.</div>
+    <div class="auth-tabs">
+      <button class="auth-tab ${authTab === 'login' ? 'on' : ''}" data-auth="login">Entrar</button>
+      <button class="auth-tab ${authTab === 'register' ? 'on' : ''}" data-auth="register">Cadastrar</button>
+    </div>
+    <div id="authErr" class="auth-err" hidden></div>
+    <form id="authForm" autocomplete="on">
+      ${authTab === 'register' ? `
+      <div class="field"><label>Nome completo</label><input id="authName" placeholder="Ex.: Ana Ribeiro" autocomplete="name" required></div>
+      <div class="form-row">
+        <div class="field"><label>Curso</label><select id="authCourse"><option>Ciência da Computação</option><option>Sistemas de Informação</option><option>Engenharia de Software</option><option>Engenharia da Computação</option><option>Outro</option></select></div>
+        <div class="field"><label>Cor do avatar</label><input id="authColor" type="color" value="#6161ff" style="height:38px;padding:4px"></div>
+      </div>` : ''}
+      <div class="field"><label>E-mail</label><input id="authEmail" type="email" placeholder="voce@alunos.uni-horizonte.edu.br" autocomplete="email" required></div>
+      <div class="field"><label>Senha</label><input id="authPass" type="password" placeholder="Mínimo de 6 caracteres" autocomplete="${authTab === 'register' ? 'new-password' : 'current-password'}" required></div>
+      <button class="btn primary" style="width:100%;justify-content:center" id="authGo">${authTab === 'login' ? 'Entrar' : 'Criar conta'}</button>
+    </form>
+    <div class="hint-box auth-demo"><b>Modo demonstração:</b> contas ficam salvas apenas neste navegador (senha como hash). Só quer dar uma olhada? <a href="#" id="authDemo" style="color:var(--primary);font-weight:700">Entrar como Ana (dono da demo)</a>.</div>
+    <div class="auth-foot">CampusFlow · arquivo único HTML · dados locais ou Supabase</div>
+  </div>`;
+  gate.querySelectorAll('.auth-tab').forEach(b => b.onclick = () => { authTab = b.dataset.auth; authErr(''); renderAuthGate(); });
+  document.getElementById('authForm').onsubmit = async e => { e.preventDefault(); await authSubmit(); };
+  if (gateNotice) authErr(gateNotice);
+  document.getElementById('authDemo').onclick = async e => {
+    e.preventDefault();
+    setSessionToken(await issueToken({ sub: 'ana@alunos.uni-horizonte.edu.br', uid: 'u1', name: 'Ana Ribeiro', role: 'owner', demo: true }));
+    bootApp(await getSession());
+  };
+}
+function authErr(msg) {
+  const el = document.getElementById('authErr');
+  if (!el) return;
+  if (msg) { el.textContent = msg; el.hidden = false; } else el.hidden = true;
+}
+async function authSubmit() {
+  const email = document.getElementById('authEmail').value.trim().toLowerCase();
+  const pass = document.getElementById('authPass').value;
+  const go = document.getElementById('authGo');
+  const guard = loginGuard();
+  if (guard.lockUntil > Date.now()) return authErr(`Muitas tentativas — aguarde ${Math.ceil((guard.lockUntil - Date.now()) / 1000)} segundos.`);
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return authErr('Digite um e-mail válido.');
+  if (pass.length < 6) return authErr('A senha precisa de pelo menos 6 caracteres.');
+  const accounts = loadAccounts();
+  go.disabled = true;
+  try {
+    if (authTab === 'login') {
+      const acc = accounts.find(a => a.email === email);
+      if (!acc || acc.pass !== await hashPass(pass)) {
+        guard.fails++;
+        let msg = 'E-mail ou senha incorretos.';
+        if (guard.fails >= 5) {
+          guard.lockUntil = Date.now() + LOGIN_LOCK_MS;
+          guard.fails = 0;
+          saveGuard(guard);
+          return authErr('Muitas tentativas — login bloqueado por 30 segundos.');
+        }
+        saveGuard(guard);
+        return authErr(`${msg} (${5 - guard.fails} tentativa(s) antes do bloqueio)`);
+      }
+      saveGuard({ fails: 0, lockUntil: 0 });
+      setSessionToken(await issueToken({ sub: acc.email, uid: acc.id, name: acc.name, role: acc.role }));
+      bootApp(await getSession());
+    } else {
+      const name = document.getElementById('authName').value.trim();
+      if (name.length < 3) return authErr('Informe seu nome completo.');
+      if (accounts.some(a => a.email === email)) return authErr('Já existe uma conta com este e-mail — faça login.');
+      const acc = { id: uid(), name, email, pass: await hashPass(pass), color: document.getElementById('authColor').value || '#6161ff', role: 'member', course: document.getElementById('authCourse').value, created_at: new Date().toISOString() };
+      accounts.push(acc);
+      saveAccounts(accounts);
+      saveGuard({ fails: 0, lockUntil: 0 });
+      setSessionToken(await issueToken({ sub: acc.email, uid: acc.id, name: acc.name, role: acc.role }));
+      bootApp(await getSession());
+    }
+  } finally { go.disabled = false; }
+}
+function authLogout() {
+  clearSession();
+  location.reload();
+}
+
+/* ---------- Boot do app após autenticação ---------- */
+let booted = false;
+let gateNotice = '';
+function bootApp(sess) {
+  if (booted) return;
+  booted = true;
+  document.getElementById('authGate').hidden = true;
+  init();
+  initApp().then(async () => {
+    applyTheme();
+    if (!sess) return;
+    const email = (sess.sub || sess.email || '').toLowerCase();
+    const me = loadAccounts().find(a => a.email === email);
+    if (me && !state.users.some(u => u.email === me.email)) {
+      mutate('member.add', { user: { id: me.id, name: me.name, email: me.email, color: me.color, role: 'member' } });
+      saveLocal();
+    }
+    const cur = state.users.find(u => u.email === email);
+    if (cur && cur.id !== state.currentUserId) {
+      state.currentUserId = cur.id;
+      saveLocal();
+      renderAll();
+    }
+  });
+}
+async function initAuth() {
+  earlyTheme();
+  const raw = localStorage.getItem(SESS_KEY);
+  if (!raw) return renderAuthGate();
+  let tok = raw;
+  try {
+    const p = JSON.parse(raw);
+    if (p && typeof p === 'object') {
+      if (p.token) tok = p.token;
+      else {
+        /* Sessão do formato antigo (sem token): migra para token assinado
+           se o e-mail corresponde a uma conta; caso contrário, descarta. */
+        const email = (p.email || '').toLowerCase();
+        const acc = loadAccounts().find(a => a.email === email);
+        if (acc || p.demo) {
+          setSessionToken(await issueToken({ sub: email, uid: acc ? acc.id : 'u1', name: acc ? acc.name : 'Ana Ribeiro', role: acc ? acc.role : 'owner', demo: !!p.demo }));
+          return bootApp(await getSession());
+        }
+        clearSession();
+        return renderAuthGate();
+      }
+    }
+  } catch (e) { /* raw já é token puro */ }
+  const v = await verifyToken(tok);
+  if (v.ok) return bootApp(await getSession()); /* getSession revalida e renova deslizantemente */
+  clearSession();
+  gateNotice = v.reason === 'expired'
+    ? 'Sua sessão expirou — entre novamente para continuar.'
+    : 'Sessão inválida (falha na validação do token) — entre novamente.';
+  renderAuthGate();
+}
+initAuth();
+</script>
+</body>
+</html>

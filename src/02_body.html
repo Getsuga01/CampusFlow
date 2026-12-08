@@ -1,0 +1,29 @@
+<body>
+<div id="app">
+  <header class="topbar" id="topbar">
+    <button class="hamburger" id="hamburgerBtn" title="Menu"></button>
+    <div class="logo"><span class="logo-badge" id="logoBadge"></span><span class="logo-txt">CampusFlow</span></div>
+    <button class="ws-btn" id="wsBtn" title="Alternar espaço de trabalho"></button>
+    <div class="search-wrap" id="searchWrap">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+      <input id="globalSearch" placeholder="Buscar em todos os quadros..." autocomplete="off">
+    </div>
+    <div class="top-right">
+      <span class="live-badge" id="liveBadge"><span class="led"></span><span id="liveLabel">Local</span></span>
+      <button class="icon-btn" id="themeBtn" title="Tema claro/escuro"></button>
+      <button class="icon-btn" id="bellBtn" title="Notificações"></button>
+      <button class="new-board-btn" id="newBoardBtn"><span id="newBoardPlus">+</span><span>Novo quadro</span></button>
+      <button class="avatar-btn" id="userBtn" title="Conta"></button>
+    </div>
+  </header>
+  <div class="app">
+    <aside class="sidebar" id="sidebar"></aside>
+    <main class="main" id="main"></main>
+  </div>
+</div>
+<div class="auth-gate" id="authGate" hidden></div>
+<div class="dbackdrop" id="drawerBackdrop" hidden></div>
+<aside class="drawer" id="drawer"></aside>
+<div id="popRoot"></div>
+<div id="modalRoot"></div>
+<div class="toasts" id="toasts"></div>

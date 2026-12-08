@@ -1,0 +1,284 @@
+<script>
+/* ============================================================
+   Dados de exemplo + templates acadêmicos
+   ============================================================ */
+function mkLabels(arr) { return arr.map(a => ({ label: a[0], color: a[1], done: !!a[2] })); }
+function col(id, type, title, opts = {}) {
+  return { id, type, title, width: opts.width || COL_TYPES[type].width, settings: opts.settings || {} };
+}
+const STD_STATUS = () => mkLabels([['A fazer', '#c4c4c4'], ['Em progresso', '#fdab3d'], ['Em revisão', '#579bfc'], ['Concluído', '#00c875', true]]);
+function mkItem(name, groupId, values, pos) {
+  return { id: uid(), group_id: groupId, name, position: pos, state: 'active', column_values: values, created_by: 'u1', updated_at: new Date().toISOString() };
+}
+function mkGroup(id, title, color, pos) { return { id, title, color, position: pos }; }
+
+/* ---- Amostras de código (templates e migração v2) ---- */
+const SAMPLE_CODE = {
+  python: { lang: 'python', code: `def trapezio(f, a, b, n=1000):\n    h = (b - a) / n\n    total = 0.5 * (f(a) + f(b))\n    for i in range(1, n):\n        total += f(a + i * h)\n    return total * h\n\n# Area sob x^2 de 0 a 3\nprint(trapezio(lambda x: x ** 2, 0, 3))` },
+  sql: { lang: 'sql', code: `CREATE TABLE consultas (\n  id SERIAL PRIMARY KEY,\n  veterinario_id INT NOT NULL,\n  animal_id INT NOT NULL,\n  data TIMESTAMP DEFAULT now()\n);\n\nSELECT v.nome, COUNT(*) AS atendimentos\nFROM consultas c\nJOIN veterinarios v ON v.id = c.veterinario_id\nGROUP BY v.nome\nORDER BY atendimentos DESC;` },
+  js: { lang: 'javascript', code: `export function useQuiz(api) {\n  const [score, setScore] = useState(0);\n\n  async function submit(answer) {\n    const r = await api.check(answer);\n    if (r.correct) setScore(s => s + 1);\n    return r;\n  }\n\n  return { score, submit };\n}` },
+  java: { lang: 'java', code: `public class Livro {\n    private final String isbn;\n    private String titulo;\n\n    public Livro(String isbn, String titulo) {\n        this.isbn = isbn;\n        this.titulo = titulo;\n    }\n\n    @Override\n    public String toString() {\n        return titulo + " (" + isbn + ")";\n    }\n}` },
+  c: { lang: 'c', code: `#include <stdio.h>\n\nunsigned long fib(int n) {\n    if (n < 2) return n;\n    unsigned long a = 0, b = 1;\n    for (int i = 2; i <= n; i++) {\n        unsigned long t = a + b;\n        a = b;\n        b = t;\n    }\n    return b;\n}\n\nint main() {\n    printf("%lu\\n", fib(30));\n    return 0;\n}` },
+};
+/* Garante a coluna "Código" com exemplos nos quadros de estudo (v2). */
+function applyCodeSamples(boards) {
+  let changed = false;
+  const setSample = (b, itemName, sample) => {
+    const c = b.columns.find(c => c.type === 'code');
+    const it = b.items.find(i => i.name.includes(itemName));
+    if (c && it) it.column_values[c.id] = sample;
+  };
+  const bTrab = boards.find(b => b.id === 'b-trab');
+  if (bTrab && !bTrab.columns.some(c => c.type === 'code')) {
+    bTrab.columns.push(col(uid(), 'code', 'Código'));
+    setSample(bTrab, 'Lista 6', SAMPLE_CODE.python);
+    setSample(bTrab, 'Laboratório — Consultas SQL', SAMPLE_CODE.sql);
+    changed = true;
+  }
+  const bTcc = boards.find(b => b.id === 'b-tcc');
+  if (bTcc && !bTcc.columns.some(c => c.type === 'code')) {
+    bTcc.columns.push(col(uid(), 'code', 'Código'));
+    setSample(bTcc, 'Protótipo', SAMPLE_CODE.js);
+    changed = true;
+  }
+  return changed;
+}
+
+/* ---- Templates (usados na criação de quadros e na semente) ---- */
+const TEMPLATES = [
+  {
+    id: 'tpl-trabalhos', name: 'Trabalhos e Provas', emoji: '📚', desc: 'Entregas, prazos e notas por disciplina — visão do estudante.',
+    build(T) {
+      const g1 = mkGroup('g-cal', 'Cálculo II', '#579bfc', 10), g2 = mkGroup('g-poo', 'Programação Orientada a Objetos', '#00c875', 20),
+        g3 = mkGroup('g-bd', 'Banco de Dados', '#a25ddc', 30), g4 = mkGroup('g-mp', 'Metodologia de Pesquisa', '#fdab3d', 40);
+      const cTipo = col('c_tipo', 'dropdown', 'Tipo', { settings: { labels: mkLabels([['Lista', '#c4c4c4'], ['Prova', '#e2445c'], ['Trabalho', '#579bfc'], ['Seminário', '#a25ddc'], ['Leitura', '#fdab3d']]) } });
+      const cPrazo = col('c_prazo', 'date', 'Prazo');
+      const cStatus = col('c_status', 'status', 'Status', { settings: { labels: mkLabels([['A fazer', '#c4c4c4'], ['Em progresso', '#fdab3d'], ['Em revisão', '#579bfc'], ['Atrasado', '#e2445c'], ['Concluído', '#00c875', true]]) } });
+      const cPrio = col('c_prio', 'status', 'Prioridade', { settings: { labels: mkLabels([['Baixa', '#c4c4c4'], ['Média', '#fdab3d'], ['Alta', '#e2445c']]) } });
+      const cResp = col('c_resp', 'people', 'Responsável');
+      const cNota = col('c_nota', 'number', 'Nota');
+      const cEnt = col('c_entrega', 'checkbox', 'Entregue');
+      return {
+        columns: [cTipo, cPrazo, cStatus, cPrio, cResp, cNota, cEnt],
+        groups: [g1, g2, g3, g4],
+        items: [
+          mkItem('Lista 6 — Integrais duplas', 'g-cal', { c_tipo: 'Lista', c_prazo: T(-3), c_status: 'Atrasado', c_prio: 'Alta', c_resp: ['u1'] }, 10),
+          mkItem('P2 — Derivadas parciais', 'g-cal', { c_tipo: 'Prova', c_prazo: T(5), c_status: 'Em progresso', c_prio: 'Alta', c_resp: ['u1', 'u3'] }, 20),
+          mkItem('Estudo dirigido — cap. 8', 'g-cal', { c_tipo: 'Leitura', c_prazo: T(1), c_status: 'A fazer', c_prio: 'Baixa', c_resp: ['u1'] }, 30),
+          mkItem('Projeto final — API de biblioteca', 'g-poo', { c_tipo: 'Trabalho', c_prazo: T(9), c_status: 'Em progresso', c_prio: 'Alta', c_resp: ['u1', 'u4'] }, 10),
+          mkItem('Seminário — Padrões de projeto', 'g-poo', { c_tipo: 'Seminário', c_prazo: T(2), c_status: 'Em revisão', c_prio: 'Média', c_resp: ['u4'] }, 20),
+          mkItem('Lista 4 — Herança e polimorfismo', 'g-poo', { c_tipo: 'Lista', c_prazo: T(-1), c_status: 'Concluído', c_prio: 'Média', c_resp: ['u1'], c_nota: 9.5, c_entrega: true }, 30),
+          mkItem('Modelagem ER — clínica veterinária', 'g-bd', { c_tipo: 'Trabalho', c_prazo: T(7), c_status: 'Em progresso', c_prio: 'Alta', c_resp: ['u3'] }, 10),
+          mkItem('Laboratório — Consultas SQL', 'g-bd', { c_tipo: 'Lista', c_prazo: T(0), c_status: 'A fazer', c_prio: 'Média', c_resp: ['u1'] }, 20),
+          mkItem('Prova P1', 'g-bd', { c_tipo: 'Prova', c_prazo: T(-6), c_status: 'Concluído', c_prio: 'Alta', c_resp: ['u1', 'u3'], c_nota: 8.0, c_entrega: true }, 30),
+          mkItem('Resenha do artigo base', 'g-mp', { c_tipo: 'Leitura', c_prazo: T(3), c_status: 'A fazer', c_prio: 'Média', c_resp: ['u1'] }, 10),
+          mkItem('Pré-projeto do TCC', 'g-mp', { c_tipo: 'Trabalho', c_prazo: T(14), c_status: 'A fazer', c_prio: 'Alta', c_resp: ['u1', 'u5'] }, 20),
+        ],
+        automations: [
+          { id: uid(), enabled: true, trigger: { type: 'status_set', column_id: 'c_status', label: 'Concluído' }, action: { type: 'set_value', column_id: 'c_entrega', value: true } },
+          { id: uid(), enabled: true, trigger: { type: 'status_set', column_id: 'c_status', label: 'Atrasado' }, action: { type: 'add_update', text: '⚠️ Item marcado como atrasado — revise o prazo ou peça apoio ao monitor.' } },
+        ],
+      };
+    },
+  },
+  {
+    id: 'tpl-tcc', name: 'Projeto em Equipe (TCC)', emoji: '👥', desc: 'Fases do trabalho de conclusão com horas e progresso.',
+    build(T) {
+      const g1 = mkGroup('g-plan', 'Planejamento', '#579bfc', 10), g2 = mkGroup('g-exec', 'Em execução', '#fdab3d', 20), g3 = mkGroup('g-rev', 'Revisão final', '#a25ddc', 30);
+      return {
+        columns: [col('c_status', 'status', 'Status', { settings: { labels: STD_STATUS() } }), col('c_resp', 'people', 'Responsável'), col('c_prazo', 'date', 'Prazo'),
+          col('c_horas', 'number', 'Horas previstas', { settings: { suffix: 'h' } }), col('c_prog', 'progress', 'Progresso'), col('c_ref', 'link', 'Referência')],
+        groups: [g1, g2, g3],
+        items: [
+          mkItem('Definir escopo e questões de pesquisa', 'g-plan', { c_status: 'Concluído', c_resp: ['u1', 'u5'], c_prazo: T(-10), c_horas: 6, c_prog: 100 }, 10),
+          mkItem('Levantamento bibliográfico (20 refs.)', 'g-plan', { c_status: 'Concluído', c_resp: ['u3'], c_prazo: T(-4), c_horas: 12, c_prog: 100 }, 20),
+          mkItem('Escrever a introdução', 'g-plan', { c_status: 'Em progresso', c_resp: ['u5'], c_prazo: T(3), c_horas: 8, c_prog: 60 }, 30),
+          mkItem('Aplicar questionário com alunos', 'g-exec', { c_status: 'Em progresso', c_resp: ['u1', 'u4'], c_prazo: T(5), c_horas: 10, c_prog: 40 }, 10),
+          mkItem('Protótipo de baixa fidelidade', 'g-exec', { c_status: 'Em progresso', c_resp: ['u4'], c_prazo: T(8), c_horas: 16, c_prog: 25 }, 20),
+          mkItem('Coletar e tratar dados', 'g-exec', { c_status: 'A fazer', c_resp: ['u3'], c_prazo: T(12), c_horas: 8, c_prog: 0 }, 30),
+          mkItem('Revisão do capítulo 1', 'g-rev', { c_status: 'Em revisão', c_resp: ['u2'], c_prazo: T(15), c_horas: 4, c_prog: 80 }, 10),
+          mkItem('Formatar ABNT e referências', 'g-rev', { c_status: 'A fazer', c_resp: ['u5'], c_prazo: T(18), c_horas: 5, c_prog: 0 }, 20),
+          mkItem('Ensaio da banca', 'g-rev', { c_status: 'A fazer', c_resp: ['u1', 'u3', 'u4', 'u5'], c_prazo: T(22), c_horas: 3, c_prog: 0 }, 30),
+        ],
+        automations: [{ id: uid(), enabled: true, trigger: { type: 'status_set', column_id: 'c_status', label: 'Concluído' }, action: { type: 'add_update', text: '✅ Etapa concluída — bom trabalho, equipe!' } }],
+      };
+    },
+  },
+  {
+    id: 'tpl-rotina', name: 'Rotina de Estudos', emoji: '🗓️', desc: 'Blocos de estudo por turno da semana, com foco e status.',
+    build(T) {
+      const g1 = mkGroup('g-manha', 'Manhã', '#fdab3d', 10), g2 = mkGroup('g-tarde', 'Tarde', '#579bfc', 20), g3 = mkGroup('g-noite', 'Noite', '#a25ddc', 30);
+      return {
+        columns: [col('c_dia', 'dropdown', 'Dia', { settings: { labels: mkLabels([['Segunda', '#579bfc'], ['Terça', '#00c875'], ['Quarta', '#fdab3d'], ['Quinta', '#a25ddc'], ['Sexta', '#e2445c'], ['Sábado', '#7ed6df']]) } }),
+          col('c_mat', 'text', 'Matéria'), col('c_dur', 'number', 'Duração', { settings: { suffix: 'min' } }),
+          col('c_status', 'status', 'Status', { settings: { labels: mkLabels([['Planejado', '#c4c4c4'], ['Feito', '#00c875', true], ['Pulado', '#e2445c']]) } }), col('c_foco', 'rating', 'Nível de foco')],
+        groups: [g1, g2, g3],
+        items: [
+          mkItem('Revisão de Cálculo — limites', 'g-manha', { c_dia: 'Segunda', c_mat: 'Cálculo II', c_dur: 50, c_status: 'Feito', c_foco: 4 }, 10),
+          mkItem('Exercícios de POO', 'g-manha', { c_dia: 'Quarta', c_mat: 'Programação OO', c_dur: 45, c_status: 'Planejado', c_foco: 3 }, 20),
+          mkItem('Leitura do artigo de metodologia', 'g-manha', { c_dia: 'Sexta', c_mat: 'Metodologia', c_dur: 40, c_status: 'Planejado', c_foco: 2 }, 30),
+          mkItem('Laboratório de SQL', 'g-tarde', { c_dia: 'Terça', c_mat: 'Banco de Dados', c_dur: 60, c_status: 'Planejado', c_foco: 4 }, 10),
+          mkItem('Grupo de estudo — derivadas', 'g-tarde', { c_dia: 'Quinta', c_mat: 'Cálculo II', c_dur: 50, c_status: 'Planejado', c_foco: 3 }, 20),
+          mkItem('Simulado de provas', 'g-noite', { c_dia: 'Sábado', c_mat: 'Geral', c_dur: 90, c_status: 'Planejado', c_foco: 5 }, 10),
+          mkItem('Revisão flashcards', 'g-noite', { c_dia: 'Segunda', c_mat: 'Banco de Dados', c_dur: 30, c_status: 'Pulado', c_foco: 1 }, 20),
+        ],
+        automations: [],
+      };
+    },
+  },
+  {
+    id: 'tpl-codigo', name: 'Entrega de Código', emoji: '💻', desc: 'Submissões das aulas práticas de programação, com visualizador de código, nota e feedback.',
+    build(T) {
+      const g1 = mkGroup('g-lab1', 'Lab 01 — Python', '#579bfc', 10), g2 = mkGroup('g-lab2', 'Lab 02 — Banco de Dados', '#a25ddc', 20), g3 = mkGroup('g-lab3', 'Trabalho Final', '#00c875', 30);
+      return {
+        columns: [col('c_code', 'code', 'Código'), col('c_status', 'status', 'Avaliação', { settings: { labels: mkLabels([['Enviado', '#579bfc'], ['Em correção', '#fdab3d'], ['Corrigido', '#00c875', true], ['Reenviar', '#e2445c']]) } }),
+          col('c_nota', 'number', 'Nota'), col('c_feedback', 'text', 'Feedback do monitor'), col('c_prazo', 'date', 'Prazo')],
+        groups: [g1, g2, g3],
+        items: [
+          mkItem('trapezio_numerico.py', 'g-lab1', { c_code: SAMPLE_CODE.python, c_status: 'Corrigido', c_nota: 9.5, c_feedback: 'Ótima documentação — faltou testar caso de borda.', c_prazo: T(-2) }, 10),
+          mkItem('consultas_clinica.sql', 'g-lab2', { c_code: SAMPLE_CODE.sql, c_status: 'Em correção', c_prazo: T(0) }, 10),
+          mkItem('Livro.java', 'g-lab3', { c_code: SAMPLE_CODE.java, c_status: 'Enviado', c_prazo: T(4) }, 10),
+          mkItem('fibonacci.c', 'g-lab3', { c_code: SAMPLE_CODE.c, c_status: 'Enviado', c_prazo: T(4) }, 20),
+        ],
+        automations: [{ id: uid(), enabled: true, trigger: { type: 'status_set', column_id: 'c_status', label: 'Reenviar' }, action: { type: 'add_update', text: '⚠️ Reenvio solicitado — revise o feedback do monitor antes de subir a nova versão.' } }],
+      };
+    },
+  },
+  {
+    id: 'tpl-institucional', name: 'Projetos Institucionais', emoji: '🏫', desc: 'Portfólio de projetos por eixo, com orçamento e coordenação.',
+    build(T) {
+      const g1 = mkGroup('g-ens', 'Ensino', '#579bfc', 10), g2 = mkGroup('g-pesq', 'Pesquisa', '#a25ddc', 20), g3 = mkGroup('g-ext', 'Extensão', '#00c875', 30), g4 = mkGroup('g-infra', 'Infraestrutura', '#fdab3d', 40);
+      return {
+        columns: [col('c_coord', 'people', 'Coordenador'), col('c_campus', 'dropdown', 'Campus', { settings: { labels: mkLabels([['Campus Centro', '#579bfc'], ['Campus Norte', '#00c875'], ['Campus Virtual', '#a25ddc']]) } }),
+          col('c_inicio', 'date', 'Início'), col('c_prazo', 'date', 'Prazo'), col('c_orc', 'number', 'Orçamento', { settings: { prefix: 'R$ ' } }),
+          col('c_status', 'status', 'Status', { settings: { labels: mkLabels([['Planejamento', '#c4c4c4'], ['Em andamento', '#fdab3d'], ['Em revisão', '#579bfc'], ['Concluído', '#00c875', true], ['Cancelado', '#e2445c']]) } }),
+          col('c_prog', 'progress', 'Progresso')],
+        groups: [g1, g2, g3, g4],
+        items: [
+          mkItem('Nova matriz curricular de ADS', 'g-ens', { c_coord: ['u2'], c_campus: 'Campus Centro', c_inicio: T(-30), c_prazo: T(40), c_orc: 45000, c_status: 'Em andamento', c_prog: 55 }, 10),
+          mkItem('Programa de monitoria ampliada', 'g-ens', { c_coord: ['u5'], c_campus: 'Campus Centro', c_inicio: T(-15), c_prazo: T(25), c_orc: 18000, c_status: 'Em andamento', c_prog: 40 }, 20),
+          mkItem('Curso de verão de Python', 'g-ens', { c_coord: ['u2'], c_campus: 'Campus Virtual', c_inicio: T(-60), c_prazo: T(-10), c_orc: 12000, c_status: 'Concluído', c_prog: 100 }, 30),
+          mkItem('Laboratório de IA aplicada', 'g-pesq', { c_coord: ['u6'], c_campus: 'Campus Norte', c_inicio: T(-20), c_prazo: T(60), c_orc: 120000, c_status: 'Em andamento', c_prog: 30 }, 10),
+          mkItem('Revista científica institucional', 'g-pesq', { c_coord: ['u3'], c_campus: 'Campus Virtual', c_inicio: T(-45), c_prazo: T(20), c_orc: 30000, c_status: 'Em revisão', c_prog: 70 }, 20),
+          mkItem('Feira de ciências 2027', 'g-ext', { c_coord: ['u5'], c_campus: 'Campus Centro', c_inicio: T(-5), c_prazo: T(50), c_orc: 22000, c_status: 'Planejamento', c_prog: 10 }, 10),
+          mkItem('Curso de idiomas para a comunidade', 'g-ext', { c_coord: ['u4'], c_campus: 'Campus Norte', c_inicio: T(-90), c_prazo: T(5), c_orc: 15000, c_status: 'Em andamento', c_prog: 85 }, 20),
+          mkItem('Modernização dos laboratórios', 'g-infra', { c_coord: ['u6'], c_campus: 'Campus Norte', c_inicio: T(-10), c_prazo: T(90), c_orc: 250000, c_status: 'Em andamento', c_prog: 15 }, 10),
+          mkItem('Wi-Fi 6 nos blocos A e B', 'g-infra', { c_coord: ['u4'], c_campus: 'Campus Centro', c_inicio: T(-50), c_prazo: T(-2), c_orc: 60000, c_status: 'Concluído', c_prog: 100 }, 20),
+        ],
+        automations: [],
+      };
+    },
+  },
+  {
+    id: 'tpl-monitoria', name: 'Monitoria e Tutoria', emoji: '🧑‍🏫', desc: 'Sessões por disciplina com monitor, local e contagem de alunos.',
+    build(T) {
+      const g1 = mkGroup('g-mcal', 'Cálculo II', '#579bfc', 10), g2 = mkGroup('g-malg', 'Algoritmos', '#00c875', 20), g3 = mkGroup('g-mfis', 'Física I', '#a25ddc', 30);
+      return {
+        columns: [col('c_monitor', 'people', 'Monitor'), col('c_alunos', 'number', 'Alunos atendidos'), col('c_data', 'date', 'Sessão'),
+          col('c_status', 'status', 'Status', { settings: { labels: mkLabels([['Agendada', '#579bfc'], ['Realizada', '#00c875', true], ['Cancelada', '#e2445c']]) } }),
+          col('c_local', 'dropdown', 'Local', { settings: { labels: mkLabels([['Presencial', '#00c875'], ['Online', '#579bfc']]) } }),
+          col('c_contato', 'phone', 'Contato'), col('c_mail', 'email', 'E-mail')],
+        groups: [g1, g2, g3],
+        items: [
+          mkItem('Atendimento — derivadas', 'g-mcal', { c_monitor: ['u4'], c_alunos: 8, c_data: T(1), c_status: 'Agendada', c_local: 'Presencial', c_contato: '(11) 98877-1201', c_mail: 'joao.souza@uni-horizonte.edu.br' }, 10),
+          mkItem('Plantão de dúvidas — integrais', 'g-mcal', { c_monitor: ['u3'], c_alunos: 12, c_data: T(-2), c_status: 'Realizada', c_local: 'Online', c_contato: '(11) 98877-3344', c_mail: 'beatriz.lima@uni-horizonte.edu.br' }, 20),
+          mkItem('Revisão antes da P2', 'g-mcal', { c_monitor: ['u4'], c_alunos: 15, c_data: T(4), c_status: 'Agendada', c_local: 'Presencial' }, 30),
+          mkItem('Laboratório — listas encadeadas', 'g-malg', { c_monitor: ['u6'], c_alunos: 10, c_data: T(0), c_status: 'Agendada', c_local: 'Online', c_mail: 'lucas.ferreira@uni-horizonte.edu.br' }, 10),
+          mkItem('Monitoria — recursão', 'g-malg', { c_monitor: ['u6'], c_alunos: 7, c_data: T(-4), c_status: 'Realizada', c_local: 'Presencial' }, 20),
+          mkItem('Preparação para o simulado', 'g-mfis', { c_monitor: ['u5'], c_alunos: 9, c_data: T(2), c_status: 'Agendada', c_local: 'Presencial' }, 10),
+          mkItem('Plantão — leis de Newton', 'g-mfis', { c_monitor: ['u5'], c_alunos: 11, c_data: T(-1), c_status: 'Cancelada', c_local: 'Online' }, 20),
+        ],
+        automations: [],
+      };
+    },
+  },
+  {
+    id: 'tpl-eventos', name: 'Eventos Acadêmicos', emoji: '🎉', desc: 'Planejamento de eventos do calendário da instituição.',
+    build(T) {
+      const g1 = mkGroup('g-ev1', 'Semana do Calouro', '#579bfc', 10), g2 = mkGroup('g-ev2', 'Congresso de Iniciação', '#a25ddc', 20), g3 = mkGroup('g-ev3', 'Feira de Ciências', '#00c875', 30);
+      return {
+        columns: [col('c_resp', 'people', 'Responsável'), col('c_data', 'date', 'Data'), col('c_status', 'status', 'Status', { settings: { labels: STD_STATUS() } }),
+          col('c_orc', 'number', 'Orçamento', { settings: { prefix: 'R$ ' } }), col('c_local', 'dropdown', 'Local', { settings: { labels: mkLabels([['Auditório', '#579bfc'], ['Quadra', '#00c875'], ['Biblioteca', '#fdab3d'], ['Online', '#a25ddc']]) } })],
+        groups: [g1, g2, g3],
+        items: [
+          mkItem('Recepção dos ingressantes', 'g-ev1', { c_resp: ['u5'], c_data: T(9), c_status: 'Em progresso', c_orc: 8000, c_local: 'Auditório' }, 10),
+          mkItem('Feira de cursos e laboratórios', 'g-ev1', { c_resp: ['u4'], c_data: T(10), c_status: 'A fazer', c_orc: 5000, c_local: 'Quadra' }, 20),
+          mkItem('Submissão de artigos', 'g-ev2', { c_resp: ['u3'], c_data: T(16), c_status: 'Em progresso', c_orc: 3000, c_local: 'Online' }, 10),
+          mkItem('Sessões de pôsteres', 'g-ev2', { c_resp: ['u6'], c_data: T(23), c_status: 'A fazer', c_orc: 6500, c_local: 'Biblioteca' }, 20),
+          mkItem('Oficinas hands-on para visitantes', 'g-ev3', { c_resp: ['u1'], c_data: T(31), c_status: 'A fazer', c_orc: 4200, c_local: 'Biblioteca' }, 10),
+        ],
+        automations: [],
+      };
+    },
+  },
+  {
+    id: 'tpl-blank', name: 'Em branco', emoji: '📝', desc: 'Um quadro simples para começar do zero.',
+    build(T) {
+      const g1 = mkGroup('g1', 'Itens', '#579bfc', 10);
+      return {
+        columns: [col('c_status', 'status', 'Status', { settings: { labels: STD_STATUS() } }), col('c_resp', 'people', 'Responsável'), col('c_prazo', 'date', 'Prazo'), col('c_prio', 'status', 'Prioridade', { settings: { labels: mkLabels([['Baixa', '#c4c4c4'], ['Média', '#fdab3d'], ['Alta', '#e2445c']]) } })],
+        groups: [g1],
+        items: [mkItem('Primeiro item — clique para editar', 'g1', { c_status: 'A fazer' }, 10)],
+        automations: [],
+      };
+    },
+  },
+];
+
+/* ---- Estado inicial (semente) ---- */
+function buildSeed() {
+  const T = n => addDaysStr(todayStr(), n);
+  const now = new Date().toISOString();
+  const ws1 = { id: 'w-student', name: 'Minha Vida Acadêmica', icon: '🎓', kind: 'student' };
+  const ws2 = { id: 'w-inst', name: 'Faculdade Horizonte', icon: '🏛️', kind: 'institution' };
+  const mkBoard = (tplId, id, wsId, desc) => {
+    const t = TEMPLATES.find(x => x.id === tplId);
+    const b = t.build(T);
+    return Object.assign(b, { id, workspace_id: wsId, name: t.name, icon: t.emoji, description: desc, template: tplId,
+      view: { tab: 'table', search: '', personFilter: null, statusFilter: null, sort: null, hidden: [], collapsed: {}, kanbanBy: null, dateBy: null, dashStatusCol: null },
+      created_at: now });
+  };
+  const boards = [
+    mkBoard('tpl-trabalhos', 'b-trab', 'w-student', 'Semestre 2026.2 — entregas, prazos e notas'),
+    mkBoard('tpl-tcc', 'b-tcc', 'w-student', 'Pesquisa: app de apoio ao estudo'),
+    mkBoard('tpl-codigo', 'b-codigo', 'w-student', 'Submissões das aulas práticas — Ciência da Computação'),
+    mkBoard('tpl-rotina', 'b-rotina', 'w-student', 'Blocos semanais de estudo'),
+    mkBoard('tpl-institucional', 'b-proj', 'w-inst', 'Portfólio de projetos dos campi'),
+    mkBoard('tpl-monitoria', 'b-mon', 'w-inst', 'Sessões de monitoria por disciplina'),
+  ];
+  applyCodeSamples(boards);
+  const updates = [
+    { id: uid(), board_id: 'b-trab', item_id: '', author_id: 'u2', body: 'Bom progresso! Não esqueçam do diagrama de classes no relatório final.', created_at: new Date(Date.now() - 86400000 * 2).toISOString() },
+    { id: uid(), board_id: 'b-trab', item_id: '', author_id: 'u1', body: 'Prova devolvida — fui bem! 🎉', created_at: new Date(Date.now() - 86400000).toISOString() },
+    { id: uid(), board_id: 'b-tcc', item_id: '', author_id: 'u2', body: 'Alunos do 2º período também podem responder o questionário?', created_at: new Date(Date.now() - 3600000 * 5).toISOString() },
+    { id: uid(), board_id: 'b-proj', item_id: '', author_id: 'u2', body: 'Aprovação do conselho prevista para a próxima reunião.', created_at: new Date(Date.now() - 3600000 * 30).toISOString() },
+  ];
+  // liga os updates aos itens correspondentes (por id fixo do quadro)
+  const link = (upd, bId, itemIdx) => { const b = boards.find(x => x.id === bId); upd.item_id = b.items[itemIdx].id; };
+  link(updates[0], 'b-trab', 3); link(updates[1], 'b-trab', 8); link(updates[2], 'b-tcc', 3); link(updates[3], 'b-proj', 0);
+  const activity = [
+    { id: uid(), board_id: 'b-trab', item_id: updates[1].item_id, actor_id: 'u1', event: 'cell.changed', before: 'Em progresso', after: 'Concluído', at: new Date(Date.now() - 86400000).toISOString() },
+    { id: uid(), board_id: 'b-proj', item_id: boards.find(x => x.id === 'b-proj').items[8].id, actor_id: 'u4', event: 'cell.changed', before: 'Em andamento', after: 'Concluído', at: new Date(Date.now() - 86400000 * 3).toISOString() },
+    { id: uid(), board_id: 'b-tcc', item_id: updates[2].item_id, actor_id: 'u1', event: 'item.created', before: null, after: null, at: new Date(Date.now() - 86400000 * 5).toISOString() },
+  ];
+  return {
+    version: 2,
+    currentUserId: 'u1',
+    users: [
+      { id: 'u1', name: 'Ana Ribeiro', email: 'ana@alunos.uni-horizonte.edu.br', color: '#6161ff', role: 'owner' },
+      { id: 'u2', name: 'Prof. Carlos Mendes', email: 'carlos.mendes@uni-horizonte.edu.br', color: '#00c875', role: 'member' },
+      { id: 'u3', name: 'Beatriz Lima', email: 'beatriz@alunos.uni-horizonte.edu.br', color: '#e2445c', role: 'member' },
+      { id: 'u4', name: 'João Souza', email: 'joao@alunos.uni-horizonte.edu.br', color: '#a25ddc', role: 'member' },
+      { id: 'u5', name: 'Marina Costa', email: 'marina@alunos.uni-horizonte.edu.br', color: '#fdab3d', role: 'member' },
+      { id: 'u6', name: 'Lucas Ferreira', email: 'lucas@alunos.uni-horizonte.edu.br', color: '#579bfc', role: 'member' },
+      { id: 'sys', name: 'CampusFlow', email: '', color: '#3a3f51', role: 'system' },
+    ],
+    workspaces: [ws1, ws2],
+    boards,
+    updates,
+    activity,
+    settings: { supabase: { url: '', key: '', connected: false } },
+    current: { workspace: 'w-student', board: null },
+  };
+}
+</script>
