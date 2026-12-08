@@ -39,12 +39,23 @@
 2. No SQL Editor, execute [`campusflow_supabase.sql`](campusflow_supabase.sql);
 3. No app: Configurações → cole a URL do projeto + chave anônima (anon public) → Conectar.
 
+> **Nota de segurança**: o SQL ativa RLS com políticas abertas para `anon` — suficiente para turma/demo, onde qualquer pessoa com a chave anônima edita. Para produção com contas reais, troque as políticas `cf_anon_*` por versões por usuário (`using (auth.uid() = ...)`) após integrar o Supabase Auth.
+
+## 🚀 Deploy
+
+**GitHub Pages** (sem configuração): `index.html` já está na raiz — Settings → Pages → Deploy from a branch → `main` / `(root)`.
+
+**Vercel** (zero config): importe o repositório em [vercel.com/new](https://vercel.com/new) → framework preset "Other" → Deploy. O [`vercel.json`](vercel.json) já adiciona headers de segurança (`nosniff`, anti-clickjacking, `Referrer-Policy`, `Permissions-Policy`) e política de cache. Por CLI: `npx vercel --prod`.
+
+**Nota CSP**: o app declara CSP por `<meta>`, então funciona igual no Pages, Vercel ou abrindo o arquivo local. `connect-src` já permite `https:`/`wss:` — o modo Supabase conecta sem ajustes.
+
 ## 🧱 Estrutura
 
 ```
 campusflow/
 ├── index.html               # o app inteiro (gerado — pode ser distribuído sozinho)
 ├── campusflow_supabase.sql  # schema + RLS + seeds do modo PostgreSQL
+├── vercel.json              # headers de segurança e cache para a Vercel
 ├── build.sh                 # concatena src/*.html → index.html
 ├── src/                     # código-fonte particionado por responsabilidade
 │   ├── 01_head.html         # head, CSP, CSS
