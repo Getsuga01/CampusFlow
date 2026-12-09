@@ -1,0 +1,754 @@
+<script>
+/* ============================================================
+   Views do quadro: Tabela, Kanban, Calendário, Painel + editors
+   ============================================================ */
+const emptyNote = m => `<div class="empty-note">${m}</div>`;
+let calCur = null;
+let statusColTmp = null;
+let dragCtx = null;
+
+function visibleItems(b) {
+  const v = b.view;
+  let items = b.items.filter(i => i.state === 'active');
+  if (v.search) {
+    const q = v.search.toLowerCase();
+    items = items.filter(i => i.name.toLowerCase().includes(q) || b.columns.some(c => {
+      const t = COL_TYPES[c.type]; const raw = i.column_values[c.id];
+      return raw != null && raw !== '' && String(t.fmt ? t.fmt(raw) : raw).toLowerCase().includes(q);
+    }));
+  }
+  if (v.personFilter) items = items.filter(i => b.columns.some(c => c.type === 'people' && (i.column_values[c.id] || []).includes(v.personFilter)));
+  if (v.statusFilter) items = items.filter(i => i.column_values[v.statusFilter.colId] === v.statusFilter.label);
+  items = items.slice();
+  if (v.sort) { const c = b.columns.find(x => x.id === v.sort.colId); if (c) items.sort((a, b2) => compareVal(c, a, b2, v.sort.dir)); }
+  else items.sort((a, b2) => a.position - b2.position);
+  return items;
+}
+function compareVal(c, a, b2, dir) {
+  const va = a.column_values[c.id], vb = b2.column_values[c.id];
+  let r = 0;
+  if (va == null && vb == null) r = 0; else if (va == null) r = 1; else if (vb == null) r = -1;
+  else if (['number', 'rating', 'progress'].includes(c.type)) r = (Number(va) || 0) - (Number(vb) || 0);
+  else if (c.type === 'date') r = String(va).localeCompare(String(vb));
+  else if (c.type === 'checkbox') r = (va ? 1 : 0) - (vb ? 1 : 0);
+  else if (c.type === 'people') r = String(userName((va || [])[0])).localeCompare(String(userName((vb || [])[0])), 'pt-BR');
+  else if (c.type === 'status' || c.type === 'dropdown') { const L = c.settings.labels || []; r = L.findIndex(l => l.label === va) - L.findIndex(l => l.label === vb); }
+  else r = String(va).localeCompare(String(vb), 'pt-BR');
+  return dir === 'desc' ? -r : r;
+}
+const firstGroupId = b => (b.groups[0] || {}).id;
+
+function renderViewContent() {
+  const box = document.getElementById('viewBox'); if (!box) return;
+  const b = findBoard(state.current.board); if (!b) return;
+  if (b.view.tab === 'table') renderTable(box, b);
+  else if (b.view.tab === 'kanban') renderKanban(box, b);
+  else if (b.view.tab === 'calendar') renderCalendar(box, b);
+  else renderDash(box, b);
+}
+
+/* ---------------- Tabela ---------------- */
+function renderTable(box, b) {
+  const v = b.view;
+  const cols = b.columns.filter(c => !v.hidden.includes(c.id));
+  const gtc = `26px 250px ${cols.map(c => c.width + 'px').join(' ')} 46px`;
+  const groups = b.groups.slice().sort((a, c) => a.position - c.position);
+  let h = '<div class="grid-wrap">';
+  groups.forEach(g => {
+    const items = visibleItems(b).filter(i => i.group_id === g.id);
+    const collapsed = !!v.collapsed[g.id];
+    h += `<div class="g-block"><div class="g-head" style="border-top-color:${g.color};grid-template-columns:${gtc}">
+      <button class="row-btn" data-act="group-toggle" data-id="${g.id}" style="opacity:1;color:${g.color}" title="${collapsed ? 'Expandir' : 'Recolher'}">${ic(collapsed ? 'chevR' : 'chevD', 15)}</button>
+      <div class="g-title" style="grid-column:2/-2"><span class="gt-txt" data-act="group-menu" data-id="${g.id}">${esc(g.title)}</span><span class="g-count">${items.length} itens</span>
+        <div class="g-tools"><button data-act="add-item" data-group="${g.id}" title="Adicionar item abaixo">${ic('plus', 14)}</button><button data-act="group-menu" data-id="${g.id}" title="Opções do grupo">${ic('dots', 14)}</button></div></div>
+      <span class="grid-add-col" data-act="col-add" title="Adicionar coluna">${ic('plus', 16)}</span></div>`;
+    if (!collapsed) {
+      h += `<div class="g-body" data-gid="${g.id}">`;
+      items.forEach(it => {
+        h += `<div class="row${itemDone(b, it) ? ' row-done' : ''}" data-row="${it.id}" style="grid-template-columns:${gtc}">
+          <span class="cell" style="padding:0;justify-content:center;border-right:none"><span class="row-btn drag-handle" draggable="true" data-drag="${it.id}" title="Arrastar para reordenar">${ic('grip', 14)}</span></span>
+          <span class="cell name-cell"><span class="nm" data-act="edit-name" data-bi="${b.id}:${it.id}">${esc(it.name)}</span>
+            <span style="flex:1"></span>
+            <button class="row-btn" data-act="open-item" data-b="${b.id}" data-i="${it.id}" title="Abrir detalhes">${ic('expand', 14)}</button></span>
+          ${cols.map((c, idx) => `<span class="cell${idx === cols.length - 1 ? ' brd-last' : ''}" data-act="edit-cell" data-bi="${b.id}:${it.id}:${c.id}">${COL_TYPES[c.type].render(it.column_values[c.id], c)}</span>`).join('')}
+          <span class="cell" style="border-right:none;justify-content:center"><button class="row-btn" data-act="row-menu" data-id="${it.id}" title="Ações">${ic('dots', 15)}</button></span>
+        </div>`;
+      });
+      h += `<div class="g-footer" style="grid-template-columns:${gtc}"><span></span><span class="cell" style="border:none;color:var(--primary);font-weight:700;cursor:pointer" data-act="add-item" data-group="${g.id}">+ Adicionar item</span>`;
+      cols.forEach((c, idx) => { h += `<span class="cell"${idx === cols.length - 1 ? ' style="border-right:none"' : ''}>${colAgg(c, items)}</span>`; });
+      h += `<span></span></div></div>`;
+    }
+    h += '</div>';
+  });
+  h += `<button class="add-group-btn" data-act="add-group">${ic('plus', 15)} Novo grupo</button></div>`;
+  box.innerHTML = h;
+}
+function colAgg(c, items) {
+  if (!items.length) return '';
+  const num = k => items.map(i => Number(i.column_values[c.id])).filter(v => !isNaN(v));
+  if (c.type === 'number') { const vs = num(); return vs.length ? 'Σ ' + vs.reduce((a, x) => a + x, 0) : ''; }
+  if (c.type === 'progress') { const vs = num(); return vs.length ? '⌀ ' + Math.round(vs.reduce((a, x) => a + x, 0) / vs.length) + '%' : ''; }
+  if (c.type === 'rating') { const vs = num().filter(v => v > 0); return vs.length ? '⌀ ' + (vs.reduce((a, x) => a + x, 0) / vs.length).toFixed(1) : ''; }
+  if (c.type === 'checkbox') return items.filter(i => i.column_values[c.id]).length + '/' + items.length;
+  return '';
+}
+
+/* ---------------- Kanban ---------------- */
+function renderKanban(box, b) {
+  const kCol = kanbanCol(b);
+  if (!kCol) { box.innerHTML = `<div class="kanban">${emptyNote('Adicione uma coluna de Status, Dropdown ou Pessoas para usar o Kanban.')}</div>`; return; }
+  let groups;
+  if (kCol.type === 'people') groups = state.users.filter(u => u.id !== 'sys').map(u => ({ key: u.id, label: u.name, color: u.color }));
+  else groups = (kCol.settings.labels || []).map(l => ({ key: l.label, label: l.label, color: l.color }));
+  groups.push({ key: '__none', label: 'Sem valor', color: '#c4c4c4' });
+  const items = visibleItems(b);
+  const dCol = dateCol(b);
+  const pCol = b.columns.find(c => c.type === 'status' && /prioridade/i.test(c.title)) || null;
+  let h = '<div class="kanban">' + groups.map(g => {
+    const colItems = items.filter(i => {
+      const raw = i.column_values[kCol.id];
+      if (kCol.type === 'people') return g.key === '__none' ? !(raw || []).length : (raw || []).includes(g.key);
+      return g.key === '__none' ? !raw : raw === g.key;
+    });
+    return `<div class="k-col" data-kdrop="${esc(g.key)}">
+      <div class="k-col-head"><span class="pill" style="background:${hexTint(g.color, '26')};color:${shade(g.color)}">${esc(g.label)}</span><span class="k-count">${colItems.length}</span></div>
+      <div class="k-col-body">${colItems.map(i => {
+        const d = dCol ? i.column_values[dCol.id] : null;
+        const over = d && daysFromToday(d) < 0 && !itemDone(b, i);
+        return `<div class="k-card" draggable="true" data-drag="${i.id}" data-act="open-item" data-b="${b.id}" data-i="${i.id}">${esc(i.name)}
+          <div class="k-meta">${d ? `<span class="k-chip" style="${over ? 'background:#fdecef;color:#e2445c' : ''}">${ic('cal', 11)} ${fmtDate(d)}</span>` : ''}
+          ${pCol && i.column_values[pCol.id] ? `<span class="k-chip">${esc(i.column_values[pCol.id])}</span>` : ''}
+          ${kCol.type !== 'people' && (i.column_values[b.columns.find(c => c.type === 'people')?.id || ''] || []).length ? avStack(i.column_values[b.columns.find(c => c.type === 'people').id], state.users, 3) : ''}</div></div>`;
+      }).join('')}</div>
+      <div class="k-add" data-act="add-item" data-group="${firstGroupId(b)}">+ Adicionar item</div></div>`;
+  }).join('') + '</div>';
+  box.innerHTML = h;
+}
+
+/* ---------------- Calendário ---------------- */
+function renderCalendar(box, b) {
+  const dCol = dateCol(b);
+  if (!dCol) { box.innerHTML = `<div class="cal-wrap">${emptyNote('Adicione uma coluna do tipo <b>Data</b> para usar o calendário.')}</div>`; return; }
+  const now = new Date();
+  if (!calCur) calCur = { y: now.getFullYear(), m: now.getMonth() };
+  const y = calCur.y, m = calCur.m;
+  const startDow = (new Date(y, m, 1).getDay() + 6) % 7;
+  const dim = new Date(y, m + 1, 0).getDate();
+  const rows = Math.ceil((startDow + dim) / 7);
+  const items = visibleItems(b).filter(i => i.column_values[dCol.id]);
+  const byDay = {};
+  items.forEach(i => { const d = i.column_values[dCol.id]; (byDay[d] = byDay[d] || []).push(i); });
+  const sc = firstStatusCol(b);
+  const tStr = todayStr();
+  let cells = '';
+  for (let k = 0; k < rows * 7; k++) {
+    const dayNum = k - startDow + 1;
+    const inM = dayNum >= 1 && dayNum <= dim;
+    const ds = y + '-' + String(m + 1).padStart(2, '0') + '-' + String(Math.max(1, dayNum)).padStart(2, '0');
+    const list = inM ? (byDay[ds] || []) : [];
+    cells += `<div class="cal-cell ${inM ? '' : 'dim'} ${ds === tStr ? 'today' : ''}"><div class="cal-daynum">${inM ? dayNum : ''}</div>
+      ${list.slice(0, 3).map(i => { const colr = sc ? labelOf(sc, i.column_values[sc.id]).color : '#579bfc'; return `<div class="cal-chip" data-act="open-item" data-b="${b.id}" data-i="${i.id}" style="background:${hexTint(colr, '26')};color:${shade(colr)}">${esc(i.name)}</div>`; }).join('')}
+      ${list.length > 3 ? `<div class="cal-more">+${list.length - 3} mais</div>` : ''}</div>`;
+  }
+  box.innerHTML = `<div class="cal-wrap"><div class="cal-head">
+    <button class="icon-btn" data-act="cal-prev" style="background:#fff;border:1px solid var(--border)">${ic('chevL', 17)}</button>
+    <span class="cal-title">${MONTHS[m]} ${y}</span>
+    <button class="icon-btn" data-act="cal-next" style="background:#fff;border:1px solid var(--border)">${ic('chevR', 17)}</button>
+    <button class="mini-btn" data-act="cal-today">Hoje</button><span class="spacer"></span>
+    <span style="font-size:12px;color:var(--muted)">Posicionado pela coluna “${esc(dCol.title)}”</span></div>
+    <div class="cal-grid">${['seg', 'ter', 'qua', 'qui', 'sex', 'sáb', 'dom'].map(d => `<div class="cal-dow">${d}</div>`).join('')}${cells}</div></div>`;
+}
+
+/* ---------------- Painel (dashboard) ---------------- */
+function donutSVG(segs, total) {
+  const r = 54, cx = 75, cy = 75, C = 2 * Math.PI * r;
+  let off = 0;
+  const parts = segs.map(s => {
+    const len = total ? s.v / total * C : 0;
+    const el = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${s.color}" stroke-width="21" stroke-dasharray="${len} ${C - len}" stroke-dashoffset="${-off}" transform="rotate(-90 ${cx} ${cy})"></circle>`;
+    off += len;
+    return el;
+  }).join('');
+  return `<svg viewBox="0 0 150 150" style="width:168px;height:168px;flex:0 0 auto">
+    <circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="#eef0f6" stroke-width="21"></circle>${parts}
+    <text x="75" y="72" text-anchor="middle" style="font-size:26px;font-weight:800;fill:#262b3d">${total}</text>
+    <text x="75" y="90" text-anchor="middle" style="font-size:11px;fill:#6d7386">itens</text></svg>`;
+}
+function barRow(r, max) {
+  return `<div class="bar-row"><span class="b-lbl" title="${esc(r.label)}">${esc(r.label)}</span><span class="b-track"><span class="b-fill" style="width:${Math.round(r.v / (max || 1) * 100)}%;background:${r.color}"></span></span><span class="b-val">${r.v}</span></div>`;
+}
+function renderDash(box, b) {
+  const items = visibleItems(b);
+  const done = items.filter(i => itemDone(b, i));
+  const over = items.filter(i => isOverdue(b, i));
+  const soon = items.filter(i => { const d = itemDate(b, i); return d && daysFromToday(d) >= 0 && daysFromToday(d) <= 7 && !itemDone(b, i); });
+  const sCol = dashStatusCol(b);
+  let h = `<div class="dash"><div class="kpis">
+    ${kpiCard(ic('grid', 20), '#579bfc', items.length, 'Itens visíveis')}
+    ${kpiCard(ic('ok', 20), '#00c875', done.length, 'Concluídos')}
+    ${kpiCard(ic('clock', 20), '#e2445c', over.length, 'Atrasados')}
+    ${kpiCard(ic('cal', 20), '#fdab3d', soon.length, 'Próximos 7 dias')}</div><div class="dash-grid">`;
+  if (sCol) {
+    const segs = (sCol.settings.labels || []).map(l => ({ label: l.label, color: l.color, v: items.filter(i => i.column_values[sCol.id] === l.label).length })).filter(s => s.v > 0);
+    const total = items.filter(i => i.column_values[sCol.id]).length;
+    h += `<div class="widget"><div class="w-title">Distribuição por ${esc(sCol.title)}</div>
+      <div style="display:flex;gap:18px;align-items:center;flex-wrap:wrap">${donutSVG(segs, total)}
+      <div class="legend" style="flex:1;min-width:140px">${segs.map(s => `<div class="lg-row"><span class="lg-dot" style="background:${s.color}"></span>${esc(s.label)}<span class="lg-val">${s.v}</span></div>`).join('') || emptyNote('Sem valores ainda.')}</div></div></div>`;
+  }
+  const gs = b.groups.slice().sort((a, c) => a.position - c.position);
+  const gRows = gs.map(g => ({ label: g.title, color: g.color, v: items.filter(i => i.group_id === g.id).length }));
+  h += `<div class="widget"><div class="w-title">Itens por grupo</div>${gRows.map(r => barRow(r, Math.max(1, ...gRows.map(x => x.v)))).join('')}</div>`;
+  const pRows = state.users.filter(u => u.id !== 'sys').map(u => ({ label: u.name, color: u.color, v: items.filter(i => b.columns.some(c => c.type === 'people' && (i.column_values[c.id] || []).includes(u.id))).length })).filter(r => r.v > 0).sort((a, c) => c.v - a.v).slice(0, 6);
+  h += `<div class="widget"><div class="w-title">Carga por pessoa</div>${pRows.length ? pRows.map(r => barRow(r, Math.max(1, ...pRows.map(x => x.v)))).join('') : emptyNote('Nenhum responsável atribuído.')}</div>`;
+  const nums = b.columns.filter(c => ['number', 'progress', 'rating'].includes(c.type));
+  if (nums.length) {
+    h += `<div class="widget"><div class="w-title">Médias do quadro</div>${nums.map(c => {
+      const vs = items.map(i => Number(i.column_values[c.id])).filter(v => v != null && !isNaN(v));
+      const avg = vs.length ? vs.reduce((a, x) => a + x, 0) / vs.length : null;
+      const w = avg == null ? 0 : clamp(c.type === 'progress' ? avg : c.type === 'rating' ? avg / 5 * 100 : avg, 0, 100);
+      const txt = avg == null ? '—' : c.type === 'progress' ? Math.round(avg) + '%' : c.type === 'rating' ? avg.toFixed(1) : avg.toFixed(1);
+      return `<div class="bar-row"><span class="b-lbl">${esc(c.title)}</span><span class="b-track"><span class="b-fill" style="width:${w}%;background:var(--primary)"></span></span><span class="b-val">${txt}</span></div>`;
+    }).join('')}</div>`;
+  }
+  h += '</div></div>';
+  box.innerHTML = h;
+}
+
+/* ---------------- Arquivados ---------------- */
+function renderArchive() {
+  const rows = [];
+  state.boards.forEach(b => b.items.filter(i => i.state === 'archived').forEach(i => rows.push({ b, i })));
+  document.getElementById('main').innerHTML = `<div class="arch-wrap">
+    <div style="display:flex;align-items:flex-start;gap:12px">${ic('archive', 24)}<div><div style="font-size:20px;font-weight:800">Arquivados</div>
+    <p style="color:var(--muted);font-size:13px;margin-top:4px">Excluir sempre arquiva primeiro — restaure quando precisar, ou remova definitivamente.</p></div></div>
+    <div style="margin-top:18px">${rows.length ? rows.map(({ b, i }) => `<div class="arch-row"><span style="font-size:16px">${esc(b.icon)}</span><span class="a-name">${esc(i.name)}</span><span class="a-board">${esc(b.name)}</span>
+      <button class="mini-btn" data-act="restore-item" data-b="${b.id}" data-i="${i.id}">${ic('restore', 13)} Restaurar</button>
+      <button class="mini-btn danger" data-act="del-item" data-b="${b.id}" data-i="${i.id}">${ic('trash', 13)} Excluir</button></div>`).join('') : emptyNote('Nada arquivado por aqui.')}</div></div>`;
+}
+
+/* ---------------- Editores de célula ---------------- */
+function parseCell(c, v) { if (c.type === 'number') return COL_TYPES.number.parse(v); return v === '' ? null : v; }
+
+/* ---------------- Visualizador/editor de Código ---------------- */
+let codeEditOpen = false;
+let cmCtx = null;
+function openCodeModal(bi) {
+  const [bid, iid, cid] = bi.split(':');
+  const b = findBoard(bid), it = findItem(bid, iid);
+  if (!b || !it) return;
+  const c = b.columns.find(x => x.id === cid); if (!c) return;
+  codeEditOpen = false;
+  cmCtx = { bid, iid, cid, cTitle: c.title };
+  const v = it.column_values[cid] || { lang: 'python', code: '' };
+  openModal(`<h2>${ic('code', 20)} <span class="code-file">${esc(it.name)}</span></h2>
+  <p class="m-sub">Visualizador de código da entrega — campo “${esc(c.title)}”. Realce de sintaxe, numeração de linhas, copiar e baixar.</p>
+  <div class="code-toolbar">
+    <select id="cmLang">${Object.keys(CODE_LANGS).map(l => `<option value="${l}" ${(v.lang || 'python') === l ? 'selected' : ''}>${esc(CODE_LANGS[l].label)}</option>`).join('')}</select>
+    <span class="badge" id="cmInfo">${v.code ? v.code.split('\n').length + ' linhas' : 'vazio'}</span>
+    <span style="flex:1"></span>
+    <button class="mini-btn" id="cmCopy">${ic('copy', 13)} Copiar</button>
+    <button class="mini-btn" id="cmDl">${ic('out', 13)} Baixar</button>
+    <button class="mini-btn" id="cmEdit">${ic('edit2', 13)} Editar</button>
+    <button class="mini-btn danger" id="cmClear">${ic('trash', 13)} Limpar</button>
+    <button class="mini-btn" data-act="close-modal">${ic('close', 13)} Fechar</button>
+  </div>
+  <div id="cmBody"></div>`, { cls: 'code-modal' });
+  cmRenderView();
+  document.getElementById('cmLang').onchange = e => {
+    const cur = cmCur();
+    mutate('item.cell', { boardId: bid, itemId: iid, colId: cid, value: { lang: e.target.value, code: cur.v.code || '' }, before: cur.it.column_values[cid] });
+    cmRenderView();
+  };
+  document.getElementById('cmCopy').onclick = cmCopy;
+  document.getElementById('cmDl').onclick = cmDownload;
+  document.getElementById('cmClear').onclick = () => {
+    const cur = cmCur();
+    mutate('item.cell', { boardId: bid, itemId: iid, colId: cid, value: null, before: cur.it.column_values[cid] });
+    codeEditOpen = true;
+    cmRenderView();
+    toast('Código removido', 'ok');
+  };
+  document.getElementById('cmEdit').onclick = cmToggleEdit;
+}
+function cmCur() {
+  const { bid, iid, cid } = cmCtx;
+  const it = findItem(bid, iid);
+  return { it, v: (it && it.column_values[cid]) || { lang: 'python', code: '' } };
+}
+function cmRenderView() {
+  if (!cmCtx || !document.getElementById('cmBody')) return;
+  const { v } = cmCur();
+  const langSel = document.getElementById('cmLang');
+  if (langSel && langSel.value !== v.lang && v.lang) langSel.value = v.lang;
+  const info = document.getElementById('cmInfo');
+  if (info) info.textContent = v.code ? v.code.split('\n').length + ' linhas' : 'vazio';
+  const editBtn = document.getElementById('cmEdit');
+  const body = document.getElementById('cmBody');
+  if (!v.code || codeEditOpen) {
+    codeEditOpen = true;
+    editBtn.innerHTML = ic('ok', 13) + ' Salvar';
+    body.innerHTML = `<textarea class="code-edit" id="cmText" spellcheck="false" placeholder="Cole ou digite o código da entrega aqui… (Ctrl+Enter salva)">${esc(v.code || '')}</textarea>`;
+    const ta = document.getElementById('cmText');
+    ta.addEventListener('keydown', e => {
+      if (e.key === 'Tab') { e.preventDefault(); const s = ta.selectionStart; ta.value = ta.value.slice(0, s) + '  ' + ta.value.slice(ta.selectionEnd); ta.selectionStart = ta.selectionEnd = s + 2; }
+      if (e.ctrlKey && e.key === 'Enter') cmToggleEdit();
+    });
+    ta.focus();
+  } else {
+    editBtn.innerHTML = ic('edit2', 13) + ' Editar';
+    body.innerHTML = codeViewHTML(v.code, v.lang);
+  }
+}
+function cmToggleEdit() {
+  const { bid, iid, cid } = cmCtx;
+  if (codeEditOpen) {
+    const ta = document.getElementById('cmText');
+    const cur = cmCur();
+    mutate('item.cell', { boardId: bid, itemId: iid, colId: cid, value: { lang: document.getElementById('cmLang').value, code: ta.value }, before: cur.it.column_values[cid] });
+    codeEditOpen = false;
+    cmRenderView();
+    toast('Código salvo ✅', 'ok');
+  } else {
+    codeEditOpen = true;
+    cmRenderView();
+  }
+}
+function cmCopy() {
+  const { v } = cmCur();
+  const txt = codeEditOpen ? document.getElementById('cmText').value : (v.code || '');
+  if (!txt) return toast('Nada para copiar', 'err');
+  const done = () => toast('Código copiado 📋', 'ok');
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(done).catch(() => cmCopyFallback(txt, done));
+  else cmCopyFallback(txt, done);
+}
+function cmCopyFallback(txt, done) {
+  const ta = document.createElement('textarea');
+  ta.value = txt; document.body.appendChild(ta); ta.select();
+  try { document.execCommand('copy'); done(); } catch (e) { toast('Não foi possível copiar', 'err'); }
+  ta.remove();
+}
+function cmDownload() {
+  const { it, v } = cmCur();
+  if (!v.code) return toast('Nada para baixar', 'err');
+  const cfg = CODE_LANGS[v.lang] || CODE_LANGS.plain;
+  const slug = (it.name || 'codigo').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'codigo';
+  const blob = new Blob([v.code], { type: 'text/plain' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = slug + '.' + cfg.ext; a.click();
+  URL.revokeObjectURL(a.href);
+  toast('Arquivo ' + esc(slug + '.' + cfg.ext) + ' baixado', 'ok');
+}
+function peopleEditorHTML(bi) {
+  const [bid, iid, cid] = bi.split(':');
+  const b = findBoard(bid), it = findItem(bid, iid);
+  const raw = it ? (it.column_values[cid] || []) : [];
+  return `<div class="pop-title">Responsáveis</div>` + state.users.filter(u => u.id !== 'sys').map(u => {
+    const sel = raw.includes(u.id);
+    return `<div class="ck-row ${sel ? 'sel' : ''}" data-act="toggle-person" data-bi="${bi}" data-uid="${u.id}"><span class="ck-box">${sel ? ic('check', 12) : ''}</span>${avatarHTML(u, 22)} ${esc(u.name)}</div>`;
+  }).join('');
+}
+function openCellEditor(bi, anchor) {
+  const [bid, iid, cid] = bi.split(':');
+  const b = findBoard(bid), it = findItem(bid, iid);
+  if (!b || !it) return;
+  const c = b.columns.find(x => x.id === cid); if (!c) return;
+  if (c.type === 'code') { openCodeModal(bi); return; }
+  const r = anchor.getBoundingClientRect();
+  const raw = it.column_values[c.id];
+  let html = '';
+  if (c.type === 'status' || c.type === 'dropdown') {
+    html = `<div class="pop-title">${esc(c.title)}</div>` + (c.settings.labels || []).map(l =>
+      `<div class="pop-item ${raw === l.label ? 'sel' : ''}" data-act="set-cell" data-bi="${bi}" data-val="${esc(l.label)}"><span class="pill" style="background:${hexTint(l.color, '26')};color:${shade(l.color)}">${esc(l.label)}</span>${raw === l.label ? ic('check', 14) : ''}</div>`).join('') +
+      `<div class="pop-sep"></div><div class="pop-item" data-act="set-cell" data-bi="${bi}" data-val=""><span class="pill none">— limpar</span></div>`;
+  } else if (c.type === 'people') { html = peopleEditorHTML(bi); }
+  else if (c.type === 'date') {
+    html = `<div class="pop-title">${esc(c.title)}</div><input type="date" class="editor" id="cellDate" value="${raw || ''}"><div class="pop-foot"><button class="mini-btn" data-act="set-cell" data-bi="${bi}" data-val="">Limpar</button></div>`;
+  } else if (c.type === 'checkbox') {
+    mutate('item.cell', { boardId: bid, itemId: iid, colId: cid, value: !raw, before: raw });
+    return;
+  } else if (c.type === 'rating') {
+    html = `<div class="pop-title">${esc(c.title)}</div><div style="display:flex;gap:4px;padding:7px 9px;align-items:center">${[1, 2, 3, 4, 5].map(n => `<span data-act="set-cell" data-bi="${bi}" data-val="${n}" style="cursor:pointer">${ic('star', 22, raw >= n ? 'fill:#f7b500;color:#f7b500' : 'color:#d4d7e2')}</span>`).join('')}<span data-act="set-cell" data-bi="${bi}" data-val="" style="cursor:pointer;margin-left:8px;color:var(--muted);font-size:12px">limpar</span></div>`;
+  } else if (c.type === 'progress') {
+    html = `<div class="pop-title">${esc(c.title)}</div><div style="padding:9px 11px"><input type="range" id="cellProg" min="0" max="100" step="5" value="${Number(raw) || 0}" style="width:100%;accent-color:var(--primary)"><div style="text-align:right;font-size:12px;color:var(--muted)" id="cellProgLbl">${Number(raw) || 0}%</div></div>`;
+  } else {
+    html = `<div class="pop-title">${esc(c.title)}</div><input class="editor" id="cellInput" value="${esc(raw == null ? '' : raw)}" placeholder="${esc(COL_TYPES[c.type].label)}"><div class="pop-foot"><button class="mini-btn" data-act="set-cell" data-bi="${bi}" data-val="">Limpar</button><button class="mini-btn primary" data-act="commit-text" data-bi="${bi}">Salvar</button></div>`;
+  }
+  const el = openPop(r.left, r.bottom + 4, html);
+  const inp = el.querySelector('#cellInput');
+  if (inp) {
+    inp.focus(); inp.select();
+    inp.addEventListener('keydown', e => { if (e.key === 'Enter') { mutate('item.cell', { boardId: bid, itemId: iid, colId: cid, value: parseCell(c, inp.value), before: raw }); closePop(); } });
+  }
+  const dp = el.querySelector('#cellDate');
+  if (dp) dp.addEventListener('change', () => { mutate('item.cell', { boardId: bid, itemId: iid, colId: cid, value: dp.value || null, before: raw }); });
+  const pr = el.querySelector('#cellProg');
+  if (pr) {
+    pr.addEventListener('input', () => { el.querySelector('#cellProgLbl').textContent = pr.value + '%'; });
+    pr.addEventListener('change', () => { mutate('item.cell', { boardId: bid, itemId: iid, colId: cid, value: Number(pr.value), before: raw }); });
+  }
+}
+function editNameInline(t, bi) {
+  const [bid, iid] = bi.split(':');
+  const it = findItem(bid, iid); if (!it) return;
+  const input = document.createElement('input');
+  input.value = it.name;
+  input.style.cssText = 'font-size:13.5px;font-weight:500;border:1.5px solid var(--primary);border-radius:6px;padding:3px 7px;outline:none;width:100%;min-width:80px;background:#fff';
+  t.replaceWith(input);
+  input.focus(); input.select();
+  let done = false;
+  const commit = () => {
+    if (done) return; done = true;
+    const nv = input.value.trim();
+    if (nv && nv !== it.name) mutate('item.rename', { boardId: bid, itemId: iid, name: nv, before: it.name });
+    else renderViewContent();
+  };
+  input.addEventListener('blur', commit);
+  input.addEventListener('keydown', e => { if (e.key === 'Enter') input.blur(); if (e.key === 'Escape') { done = true; renderViewContent(); } });
+}
+
+/* ---------------- Drag & drop (linhas e kanban) ---------------- */
+document.addEventListener('dragstart', e => {
+  const h = e.target.closest('[data-drag]');
+  if (!h || !state) return;
+  dragCtx = { itemId: h.dataset.drag, boardId: state.current.board };
+  e.dataTransfer.setData('text/plain', h.dataset.drag);
+  e.dataTransfer.effectAllowed = 'move';
+  if (h.classList.contains('k-card')) h.classList.add('dragging');
+});
+document.addEventListener('dragend', () => {
+  document.querySelectorAll('.dragging, .drop-before, .k-col.dragover').forEach(x => x.classList.remove('dragging', 'drop-before', 'dragover'));
+  dragCtx = null;
+});
+document.addEventListener('dragover', e => {
+  const kcol = e.target.closest('.k-col');
+  if (kcol) { e.preventDefault(); kcol.classList.add('dragover'); return; }
+  const row = e.target.closest('.row');
+  const gb = e.target.closest('.g-body');
+  if (row) { e.preventDefault(); const r = row.getBoundingClientRect(); row.classList.toggle('drop-before', e.clientY < r.top + r.height / 2); }
+  else if (gb) e.preventDefault();
+});
+document.addEventListener('drop', e => {
+  if (!dragCtx) return;
+  const b = findBoard(dragCtx.boardId); if (!b) return;
+  const it = findItem(b.id, dragCtx.itemId); if (!it) return;
+  const kcol = e.target.closest('.k-col');
+  const row = e.target.closest('.row');
+  const gb = e.target.closest('.g-body');
+  if (kcol) {
+    e.preventDefault();
+    const kCol = kanbanCol(b); if (!kCol) return;
+    const key = kcol.dataset.kdrop;
+    const value = kCol.type === 'people' ? (key === '__none' ? null : [key]) : (key === '__none' ? null : key);
+    mutate('item.cell', { boardId: b.id, itemId: it.id, colId: kCol.id, value, before: it.column_values[kCol.id] });
+  } else if (row) {
+    e.preventDefault();
+    const tgt = findItem(b.id, row.dataset.row);
+    if (!tgt || tgt.id === it.id) return;
+    const groupId = tgt.group_id;
+    const list = b.items.filter(x => x.group_id === groupId && x.id !== it.id && x.state === 'active').sort((a, c) => a.position - c.position);
+    const idx = list.findIndex(x => x.id === tgt.id);
+    const before = row.classList.contains('drop-before');
+    mutate('item.move', { boardId: b.id, itemId: it.id, groupId, position: posBetween(before ? list[idx - 1] : list[idx], before ? list[idx] : list[idx + 1]) });
+  } else if (gb) {
+    e.preventDefault();
+    const gid = gb.dataset.gid;
+    mutate('item.move', { boardId: b.id, itemId: it.id, groupId: gid, position: nextPos(b.items.filter(x => x.group_id === gid && x.id !== it.id)) });
+  }
+});
+
+/* ---------------- Delegação de cliques ---------------- */
+function popRect(t) { const r = t.getBoundingClientRect(); return [r.left, r.bottom + 4]; }
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-act]');
+  if (!t || !state) return;
+  const act = t.dataset.act;
+  const bid = state.current.board && state.current.board !== 'home' && state.current.board !== 'archive' ? state.current.board : null;
+  const b = bid ? findBoard(bid) : null;
+  switch (act) {
+    case 'open-home': state.current.board = 'home'; saveLocalDeb(); renderAll(); sidebarClose(); break;
+    case 'open-board': state.current.board = t.dataset.id; calCur = null; saveLocalDeb(); renderAll(); sidebarClose(); break;
+    case 'open-archive': state.current.board = 'archive'; saveLocalDeb(); renderAll(); sidebarClose(); break;
+    case 'open-item': {
+      const bid2 = t.dataset.b, iid = t.dataset.i;
+      const bb = findBoard(bid2); if (!bb) break;
+      state.current.workspace = bb.workspace_id; state.current.board = bid2; saveLocalDeb(); renderAll(); sidebarClose();
+      if (iid && findItem(bid2, iid)) openDrawer(bid2, iid);
+      break;
+    }
+    case 'new-board': newBoardModal(); break;
+    case 'pick-template': pickTemplate(t.dataset.id); break;
+    case 'open-settings': settingsModal(); sidebarClose(); break;
+    case 'close-modal': closeModal(); break;
+    case 'close-drawer': closeDrawer(); break;
+    case 'set-tab': if (b) { updateView({ tab: t.dataset.tab }); renderBoard(); } break;
+    case 'board-menu': {
+      const [x, y] = popRect(t);
+      openPop(x, y, `<div class="pop-item" data-act="rename-board">${ic('edit2', 15)} Renomear quadro</div>
+        <div class="pop-item" data-act="dup-board">${ic('copy', 15)} Duplicar quadro</div>
+        <div class="pop-item" data-act="open-automations">${ic('zap', 15)} Automações</div>
+        <div class="pop-sep"></div><div class="pop-item danger" data-act="del-board">${ic('trash', 15)} Excluir quadro</div>`);
+      break;
+    }
+    case 'rename-board': closePop(); renameBoardModal(b); break;
+    case 'dup-board': {
+      closePop();
+      const id = uid();
+      const nb = Object.assign({}, b, { id, name: b.name + ' (cópia)', columns: b.columns.map(c => Object.assign({}, c)), groups: b.groups.map(g => Object.assign({}, g)), automations: (b.automations || []).map(a => Object.assign({}, a)), view: Object.assign({}, b.view), items: [] });
+      const items = b.items.map(it => Object.assign({}, it, { id: uid(), column_values: Object.assign({}, it.column_values) }));
+      mutate('board.create', { board: nb, items });
+      toast('Quadro duplicado ✅', 'ok');
+      break;
+    }
+    case 'del-board': closePop(); confirmDlg('Excluir quadro', `O quadro <b>${esc(b.name)}</b> e todos os seus itens serão excluídos. Esta ação não pode ser desfeita.`, 'Excluir', () => { mutate('board.delete', { id: b.id }); toast('Quadro excluído', 'ok'); }, true); break;
+    case 'open-automations': closePop(); if (b) automationsModal(b.id); break;
+    case 'toggle-auto': { const id = t.dataset.id; const a = b.automations.find(a => a.id === id); mutate('auto.update', { boardId: b.id, id, patch: { enabled: !a.enabled } }, { silent: true }); automationsModal(b.id); break; }
+    case 'del-auto': { mutate('auto.delete', { boardId: b.id, id: t.dataset.id }); automationsModal(b.id); toast('Automação removida', 'ok'); break; }
+    case 'group-toggle': { const v = b.view; updateView({ collapsed: Object.assign({}, v.collapsed, { [t.dataset.id]: !v.collapsed[t.dataset.id] }) }); break; }
+    case 'add-item': {
+      const gid = t.dataset.group || firstGroupId(b);
+      const values = {};
+      b.columns.filter(c => c.type === 'status').forEach(c => { values[c.id] = (c.settings.labels || [])[0] ? (c.settings.labels || [])[0].label : null; });
+      mutate('item.add', { boardId: b.id, item: mkItem('Novo item', gid, values, nextPos(b.items.filter(x => x.group_id === gid))) });
+      break;
+    }
+    case 'add-group': mutate('group.add', { boardId: b.id, group: mkGroup(uid(), 'Novo grupo', GROUP_COLORS[b.groups.length % GROUP_COLORS.length], nextPos(b.groups)) }); break;
+    case 'group-menu': {
+      const g = findGroup(b.id, t.dataset.id); if (!g) break;
+      const [x, y] = popRect(t);
+      openPop(x, y, `<div class="pop-item" data-act="rename-group" data-id="${g.id}">${ic('edit2', 15)} Renomear grupo</div>
+        <div class="pop-item" data-act="add-group">${ic('plus', 15)} Novo grupo abaixo</div>
+        <div class="pop-title">Cor do grupo</div><div class="swatches">${GROUP_COLORS.slice(0, 10).map(cc => `<span class="sw ${cc === g.color ? 'sel' : ''}" style="background:${cc}" data-act="set-group-color" data-id="${g.id}" data-color="${cc}"></span>`).join('')}</div>
+        <div class="pop-sep"></div><div class="pop-item danger" data-act="del-group" data-id="${g.id}">${ic('trash', 15)} Excluir grupo</div>`);
+      break;
+    }
+    case 'set-group-color': closePop(); mutate('group.update', { boardId: b.id, groupId: t.dataset.id, patch: { color: t.dataset.color } }); break;
+    case 'rename-group': {
+      closePop();
+      const g = findGroup(b.id, t.dataset.id);
+      openModal(`<h2>${ic('edit2', 19)} Renomear grupo</h2><div class="field"><label>Nome</label><input id="rgName" value="${esc(g.title)}"></div>
+      <div class="m-actions"><button class="btn ghost" data-act="close-modal">Cancelar</button><button class="btn primary" id="rgSave">Salvar</button></div>`, { cls: 'narrow' });
+      document.getElementById('rgSave').onclick = () => { mutate('group.update', { boardId: b.id, groupId: g.id, patch: { title: document.getElementById('rgName').value.trim() || g.title } }); closeModal(); };
+      break;
+    }
+    case 'del-group': {
+      closePop();
+      const gid = t.dataset.id;
+      const other = b.groups.find(g => g.id !== gid);
+      confirmDlg('Excluir grupo', `Os itens deste grupo serão movidos para <b>${esc(other ? other.title : '—')}</b>.`, 'Excluir', () => mutate('group.delete', { boardId: b.id, groupId: gid, moveToGroupId: other ? other.id : null }), true);
+      break;
+    }
+    case 'col-add': newColumnModal(b.id); break;
+    case 'pick-coltype': pickColType(b.id, t.dataset.type); break;
+    case 'col-menu': {
+      const c = b.columns.find(c => c.id === t.dataset.id); if (!c) break;
+      const [x, y] = popRect(t);
+      openPop(x, y, `<div class="pop-title">${esc(c.title)} — ${esc(COL_TYPES[c.type].label)}</div>
+        <div class="pop-item" data-act="rename-col" data-id="${c.id}">${ic('edit2', 15)} Renomear coluna</div>
+        <div class="pop-item" data-act="sort-col" data-id="${c.id}" data-dir="asc">${ic('sort', 15)} Ordenar crescente</div>
+        <div class="pop-item" data-act="sort-col" data-id="${c.id}" data-dir="desc">${ic('sort', 15)} Ordenar decrescente</div>
+        <div class="pop-item" data-act="hide-col" data-id="${c.id}">${ic('eye', 15)} Ocultar coluna</div>
+        <div class="pop-sep"></div><div class="pop-item danger" data-act="del-col" data-id="${c.id}">${ic('trash', 15)} Excluir coluna</div>`);
+      break;
+    }
+    case 'rename-col': {
+      closePop();
+      const c = b.columns.find(c => c.id === t.dataset.id);
+      openModal(`<h2>${ic('edit2', 19)} Renomear coluna</h2><div class="field"><label>Nome</label><input id="rcName" value="${esc(c.title)}"></div>
+      <div class="m-actions"><button class="btn ghost" data-act="close-modal">Cancelar</button><button class="btn primary" id="rcSave">Salvar</button></div>`, { cls: 'narrow' });
+      document.getElementById('rcSave').onclick = () => { mutate('col.update', { boardId: b.id, colId: c.id, patch: { title: document.getElementById('rcName').value.trim() || c.title } }); closeModal(); };
+      break;
+    }
+    case 'sort-col': { closePop(); const s = b.view.sort; if (s && s.colId === t.dataset.id && s.dir === t.dataset.dir) updateView({ sort: null }); else updateView({ sort: { colId: t.dataset.id, dir: t.dataset.dir } }); break; }
+    case 'hide-col': { closePop(); updateView({ hidden: b.view.hidden.concat([t.dataset.id]) }); break; }
+    case 'del-col': {
+      closePop();
+      const c = b.columns.find(c => c.id === t.dataset.id);
+      confirmDlg('Excluir coluna', `A coluna <b>${esc(c.title)}</b> e os valores de todas as linhas serão removidos.`, 'Excluir', () => mutate('col.delete', { boardId: b.id, colId: c.id }), true);
+      break;
+    }
+    case 'edit-cell': openCellEditor(t.dataset.bi, t); break;
+    case 'set-cell': {
+      const [sbid, siid, scid] = t.dataset.bi.split(':');
+      const sb = findBoard(sbid); const sc = sb ? sb.columns.find(x => x.id === scid) : null;
+      const sit = findItem(sbid, siid);
+      if (!sc || !sit) { closePop(); break; }
+      mutate('item.cell', { boardId: sbid, itemId: siid, colId: scid, value: parseCell(sc, t.dataset.val), before: sit.column_values[scid] });
+      closePop();
+      break;
+    }
+    case 'commit-text': {
+      const [sbid, siid, scid] = t.dataset.bi.split(':');
+      const sb = findBoard(sbid); const sc = sb ? sb.columns.find(x => x.id === scid) : null;
+      const inp = document.getElementById('cellInput');
+      if (sc && inp) mutate('item.cell', { boardId: sbid, itemId: siid, colId: scid, value: parseCell(sc, inp.value), before: findItem(sbid, siid).column_values[scid] });
+      closePop();
+      break;
+    }
+    case 'toggle-person': {
+      const [pbid, piid, pcid] = t.dataset.bi.split(':');
+      const pit = findItem(pbid, piid);
+      if (pit) {
+        const cur = (pit.column_values[pcid] || []).slice();
+        const has = cur.includes(t.dataset.uid);
+        mutate('item.cell', { boardId: pbid, itemId: piid, colId: pcid, value: has ? cur.filter(x => x !== t.dataset.uid) : cur.concat([t.dataset.uid]), before: pit.column_values[pcid] });
+        const p = document.getElementById('activePop');
+        if (p) p.innerHTML = peopleEditorHTML(t.dataset.bi);
+      }
+      break;
+    }
+    case 'edit-name': editNameInline(t, t.dataset.bi); break;
+    case 'row-menu': {
+      const it = findItem(b.id, t.dataset.id); if (!it) break;
+      const [x, y] = popRect(t);
+      openPop(x, y, `<div class="pop-item" data-act="open-item" data-b="${b.id}" data-i="${it.id}">${ic('expand', 15)} Abrir detalhes</div>
+        <div class="pop-item" data-act="dup-item" data-id="${it.id}">${ic('copy', 15)} Duplicar</div>
+        <div class="pop-title">Mover para o grupo</div>
+        ${b.groups.map(g => `<div class="pop-item ${g.id === it.group_id ? 'sel' : ''}" data-act="move-to-group" data-id="${it.id}" data-gid="${g.id}"><span class="lg-dot" style="background:${g.color}"></span> ${esc(g.title)}</div>`).join('')}
+        <div class="pop-sep"></div>
+        <div class="pop-item" data-act="archive-item" data-id="${it.id}">${ic('archive', 15)} Arquivar</div>
+        <div class="pop-item danger" data-act="del-item" data-b="${b.id}" data-i="${it.id}">${ic('trash', 15)} Excluir</div>`);
+      break;
+    }
+    case 'move-to-group': {
+      closePop();
+      const gid = t.dataset.gid;
+      mutate('item.move', { boardId: b.id, itemId: t.dataset.id, groupId: gid, position: nextPos(b.items.filter(x => x.group_id === gid)) });
+      break;
+    }
+    case 'dup-item': {
+      closePop();
+      const src = findItem(b.id, t.dataset.id);
+      mutate('item.duplicate', { boardId: b.id, newItem: Object.assign({}, src, { id: uid(), name: src.name + ' (cópia)', position: src.position + 5, column_values: Object.assign({}, src.column_values), created_by: state.currentUserId }) });
+      break;
+    }
+    case 'archive-item': { closePop(); mutate('item.archive', { boardId: b.id, itemId: t.dataset.id }); closeDrawer(); toast('Item arquivado (restaurável em Arquivados)', 'ok'); break; }
+    case 'restore-item': mutate('item.restore', { boardId: t.dataset.b, itemId: t.dataset.i }); toast('Item restaurado ✅', 'ok'); break;
+    case 'del-item': {
+      closePop();
+      confirmDlg('Excluir item', 'O item será excluído junto com seus comentários. Esta ação não pode ser desfeita.', 'Excluir', () => { mutate('item.delete', { boardId: t.dataset.b, itemId: t.dataset.i }); closeDrawer(); toast('Item excluído', 'ok'); }, true);
+      break;
+    }
+    case 'filter-person': {
+      const [x, y] = popRect(t);
+      openPop(x, y, `<div class="pop-title">Filtrar por pessoa</div>${state.users.filter(u => u.id !== 'sys').map(u => `<div class="ck-row ${b.view.personFilter === u.id ? 'sel' : ''}" data-act="set-person-filter" data-id="${u.id}">${avatarHTML(u, 22)} ${esc(u.name)}</div>`).join('')}<div class="pop-sep"></div><div class="pop-item" data-act="set-person-filter" data-id="">Limpar</div>`);
+      break;
+    }
+    case 'set-person-filter': closePop(); updateView({ personFilter: t.dataset.id || null }); break;
+    case 'filter-status': {
+      const [x, y] = popRect(t);
+      const cols = b.columns.filter(c => c.type === 'status' || c.type === 'dropdown');
+      openPop(x, y, `<div class="pop-title">Filtrar por campo</div>${cols.map(c => `<div class="pop-item" data-act="pick-status-col" data-id="${c.id}"><span style="width:22px;height:22px;border-radius:6px;background:${COL_TYPES[c.type].color};color:#fff;display:inline-grid;place-items:center;font-size:11px;font-weight:800">${esc(COL_TYPES[c.type].badge)}</span> ${esc(c.title)}</div>`).join('') || '<div class="empty-note">Sem campos de status.</div>'}<div class="pop-sep"></div><div class="pop-item" data-act="set-status-filter" data-cid="" data-lbl="">Limpar filtro</div>`);
+      break;
+    }
+    case 'pick-status-col': {
+      statusColTmp = t.dataset.id;
+      const c = b.columns.find(c => c.id === statusColTmp);
+      const r = t.getBoundingClientRect();
+      openPop(r.right + 8, r.top, `<div class="pop-title">${esc(c.title)}</div>${(c.settings.labels || []).map(l => `<div class="pop-item" data-act="set-status-filter" data-cid="${c.id}" data-lbl="${esc(l.label)}"><span class="pill" style="background:${hexTint(l.color, '26')};color:${shade(l.color)}">${esc(l.label)}</span></div>`).join('')}`);
+      break;
+    }
+    case 'set-status-filter': closePop(); updateView({ statusFilter: t.dataset.cid ? { colId: t.dataset.cid, label: t.dataset.lbl } : null }); break;
+    case 'filter-sort': {
+      const [x, y] = popRect(t);
+      openPop(x, y, `<div class="pop-title">Ordenar por</div>${b.columns.map(c => `<div class="pop-item" data-act="set-sort" data-id="${c.id}"><span style="width:22px;height:22px;border-radius:6px;background:${COL_TYPES[c.type].color};color:#fff;display:inline-grid;place-items:center;font-size:11px;font-weight:800">${esc(COL_TYPES[c.type].badge)}</span> ${esc(c.title)}</div>`).join('')}<div class="pop-sep"></div><div class="pop-item" data-act="set-sort" data-id="">Remover ordenação</div>`);
+      break;
+    }
+    case 'set-sort': {
+      closePop();
+      if (!t.dataset.id) { updateView({ sort: null }); break; }
+      const s = b.view.sort;
+      updateView({ sort: s && s.colId === t.dataset.id ? { colId: t.dataset.id, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { colId: t.dataset.id, dir: 'asc' } });
+      break;
+    }
+    case 'filter-cols': {
+      const [x, y] = popRect(t);
+      openPop(x, y, `<div class="pop-title">Colunas visíveis</div>${b.columns.map(c => { const vis = !b.view.hidden.includes(c.id); return `<div class="ck-row ${vis ? 'sel' : ''}" data-act="toggle-col-vis" data-id="${c.id}"><span class="ck-box">${vis ? ic('check', 12) : ''}</span> ${esc(c.title)}</div>`; }).join('')}`);
+      break;
+    }
+    case 'toggle-col-vis': {
+      const hid = b.view.hidden.includes(t.dataset.id) ? b.view.hidden.filter(x => x !== t.dataset.id) : b.view.hidden.concat([t.dataset.id]);
+      updateView({ hidden: hid });
+      const p = document.getElementById('activePop');
+      if (p) { const [x, y] = popRect(t); p.style.left = Math.min(x, innerWidth - 240) + 'px'; p.style.top = y + 'px'; p.querySelectorAll('.ck-row').forEach((rowEl, i2) => { const c = b.columns[i2]; const vis = !b.view.hidden.includes(c.id); rowEl.classList.toggle('sel', vis); rowEl.querySelector('.ck-box').innerHTML = vis ? ic('check', 12) : ''; }); }
+      break;
+    }
+    case 'filter-kanban': {
+      const [x, y] = popRect(t);
+      const cols = b.columns.filter(c => COL_TYPES[c.type].kanbanable);
+      openPop(x, y, `<div class="pop-title">Agrupar kanban por</div>${cols.map(c => `<div class="pop-item ${kanbanCol(b).id === c.id ? 'sel' : ''}" data-act="set-kanban-col" data-id="${c.id}">${esc(c.title)}</div>`).join('')}`);
+      break;
+    }
+    case 'set-kanban-col': closePop(); updateView({ kanbanBy: t.dataset.id }); break;
+    case 'filter-date': {
+      const [x, y] = popRect(t);
+      const cols = b.columns.filter(c => c.type === 'date');
+      openPop(x, y, `<div class="pop-title">Campo de data</div>${cols.map(c => `<div class="pop-item ${dateCol(b).id === c.id ? 'sel' : ''}" data-act="set-date-col" data-id="${c.id}">${esc(c.title)}</div>`).join('')}`);
+      break;
+    }
+    case 'set-date-col': closePop(); updateView({ dateBy: t.dataset.id }); break;
+    case 'filter-dash': {
+      const [x, y] = popRect(t);
+      const cols = b.columns.filter(c => c.type === 'status' || c.type === 'dropdown');
+      openPop(x, y, `<div class="pop-title">Distribuição por</div>${cols.map(c => `<div class="pop-item ${dashStatusCol(b) && dashStatusCol(b).id === c.id ? 'sel' : ''}" data-act="set-dash-col" data-id="${c.id}">${esc(c.title)}</div>`).join('')}`);
+      break;
+    }
+    case 'set-dash-col': closePop(); updateView({ dashStatusCol: t.dataset.id }); break;
+    case 'clear-filters': updateView({ search: '', personFilter: null, statusFilter: null, sort: null }); break;
+    case 'cal-prev': case 'cal-next': {
+      calCur.m += act === 'cal-prev' ? -1 : 1;
+      if (calCur.m < 0) { calCur.m = 11; calCur.y--; }
+      if (calCur.m > 11) { calCur.m = 0; calCur.y++; }
+      renderViewContent();
+      break;
+    }
+    case 'cal-today': { const n = new Date(); calCur = { y: n.getFullYear(), m: n.getMonth() }; renderViewContent(); break; }
+    case 'switch-ws': { closePop(); state.current.workspace = t.dataset.id; state.current.board = 'home'; saveLocalDeb(); renderAll(); break; }
+    case 'new-ws': closePop(); newWsModal(); break;
+    case 'user-menu': userMenuPop(); break;
+    case 'export-quick': closePop(); exportJSON(); break;
+    case 'reset-quick': {
+      closePop();
+      confirmDlg('Restaurar dados de exemplo', 'Todos os dados atuais serão substituídos pelos quadros de demonstração.', 'Restaurar', () => { state = buildSeed(); saveLocal(); if (adapterMode === 'supabase') sbPersist('import.state', {}); renderAll(); toast('Dados de exemplo restaurados', 'ok'); }, true);
+      break;
+    }
+    case 'auth-logout': closePop(); authLogout(); break;
+    case 'd-tab': drawerCtx.tab = t.dataset.tab; renderDrawer(); break;
+    case 'send-update': {
+      const ta = document.getElementById('updText');
+      if (ta && ta.value.trim()) {
+        mutate('update.add', { boardId: drawerCtx.boardId, itemId: drawerCtx.itemId, upd: { id: uid(), board_id: drawerCtx.boardId, item_id: drawerCtx.itemId, author_id: state.currentUserId, body: ta.value.trim(), created_at: new Date().toISOString() } });
+        renderDrawer();
+        toast('Comentário publicado 💬', 'ok');
+      }
+      break;
+    }
+  }
+});
+
+/* ---------------- Render raiz ---------------- */
+function renderAll() {
+  if (!state.current) state.current = { workspace: state.workspaces[0].id, board: null };
+  if (!wsOf(state.current.workspace)) state.current.workspace = state.workspaces[0].id;
+  renderTopbar();
+  renderSidebar();
+  if (state.current.board === 'archive') renderArchive();
+  else if (state.current.board && state.current.board !== 'home' && findBoard(state.current.board)) renderBoard();
+  else renderHome();
+  if (drawerCtx) renderDrawer();
+}
+
+/* ---------------- Boot ---------------- */
+function init() {
+  document.getElementById('hamburgerBtn').onclick = () => document.getElementById('sidebar').classList.toggle('open');
+  document.getElementById('wsBtn').onclick = wsSwitcherPop;
+  document.getElementById('bellBtn').onclick = bellPop;
+  document.getElementById('userBtn').onclick = userMenuPop;
+  document.getElementById('newBoardBtn').onclick = newBoardModal;
+  document.getElementById('themeBtn').onclick = toggleTheme;
+  document.getElementById('globalSearch').addEventListener('input', debounce(e => searchPop(e.target.value), 180));
+  document.getElementById('drawerBackdrop').onclick = closeDrawer;
+  initApp();
+}
+</script>
+</body>
+</html>
