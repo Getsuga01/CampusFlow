@@ -1,0 +1,423 @@
+<!DOCTYPE html>
+<html lang="pt-Br">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CampusFlow - Dashboard</title>
+  
+  <!-- CSP -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+  
+  <!-- Design Tokens -->
+  <style>
+    :root {
+      --primary: #6161ff;
+      --primary-light: #a3a3ff;
+      --gray-50: #fafafa;
+      --gray-100: #f8f9fa;
+      --gray-200: #e9ecef;
+      --gray-300: #dee2e6;
+      --gray-500: #6c757d;
+      --gray-700: #343a40;
+      --gray-900: #1a1a2e;
+      --red: #e2445c;
+      --green: #00c875;
+      --orange: #fdab3d;
+      --purple: #a25ddc;
+    }
+    
+    * { box-sizing: border-box; }
+    
+    body {
+      background: var(--gray-50);
+      font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+      margin: 0;
+      padding: 48px;
+    }
+    
+    .kpis {
+      display: flex;
+      gap: 12px;
+      margin-bottom: 24px;
+    }
+    
+    .kpi-card {
+      min-width: 140px;
+      height: 80px;
+      background: var(--gray-100);
+      border-radius: 12px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      transition: background 0.15s;
+    }
+    
+    .kpi-card:hover {
+      background: var(--gray-200);
+    }
+    
+    .kpi-icon {
+      font-size: 28px;
+      margin-bottom: 8px;
+    }
+    
+    .kpi-number {
+      font-size: 24px;
+      font-weight: 600;
+      color: var(--primary);
+    }
+    
+    .kpi-label {
+      font-size: 12px;
+      color: var(--gray-500);
+      text-transform: uppercase;
+      margin-top: 4px;
+    }
+    
+    .widgets {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 24px;
+      margin-top: 24px;
+    }
+    
+    .widget {
+      background: var(--white, #fff);
+      border-radius: 12px;
+      padding: 24px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+      margin-bottom: 24px;
+    }
+    
+    .widget h3 {
+      margin: 0 0 20px;
+      font-size: 14px;
+      font-weight: 500;
+      color: var(--gray-700);
+      border-bottom: 1px solid var(--gray-200);
+      padding-bottom: 8px;
+    }
+    
+    .bar-row {
+      height: 24px;
+      align-items: center;
+      gap: 16px;
+    }
+    
+    .bar-label {
+      font-size: 12px;
+      color: var(--gray-700);
+      width: 30%;
+    }
+    
+    .bar-track {
+      flex: 1;
+      height: 8px;
+      background: var(--gray-200);
+      border-radius: 4px;
+    }
+    
+    .bar-fill {
+      height: 8px;
+      background: var(--primary);
+      border-radius: 4px;
+      transition: width 0.3s ease-out;
+    }
+    
+    .bar-value {
+      font-size: 12px;
+      color: var(--gray-700);
+      min-width: 40px;
+    }
+    
+    .kanban-board {
+      background: var(--white, #fff);
+      border-radius: 12px;
+      padding: 24px;
+      min-height: 400px;
+    }
+    
+    .kanban-group {
+      border-left: 4px solid var(--primary);
+      margin-bottom: 24px;
+    }
+    
+    .group-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+    }
+    
+    .group-title {
+      font-size: 14px;
+      font-weight: 500;
+      color: var(--gray-700);
+    }
+    
+    .item-count {
+      font-size: 12px;
+      color: var(--gray-500);
+    }
+    
+    .kanban-column {
+      background: var(--gray-50);
+      border-radius: 8px 8px 0 0;
+      padding: 12px;
+      min-height: 100px;
+    }
+    
+    .kanban-card {
+      padding: 12px;
+      margin-bottom: 8px;
+      background: var(--white, #fff);
+      border-radius: 8px;
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+    
+    .kanban-card:hover {
+      background: var(--gray-100);
+    }
+    
+    .kanban-card.dragging {
+      opacity: 0.5;
+    }
+    
+    .kanban-card .card-title {
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--gray-900);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    
+    .kanban-card .card-sub {
+      font-size: 11px;
+      color: var(--gray-500);
+      margin-top: 4px;
+    }
+    
+    .add-item-btn {
+      width: 100%;
+      padding: 8px;
+      background: var(--primary);
+      color: white;
+      border: none;
+      border-radius: 6px;
+      margin-top: 8px;
+      font-size: 12px;
+    }
+    
+    .table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 24px 0;
+    }
+    
+    .table thead th {
+      background: var(--gray-100);
+      padding: 12px 16px;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--gray-700);
+      text-align: left;
+      cursor: pointer;
+      user-select: none;
+    }
+    
+    .table thead th.sortable:hover {
+      color: var(--primary);
+    }
+    
+    .table thead th.sort-active {
+      color: var(--primary);
+    }
+    
+    .table tbody tr {
+      transition: background 0.15s;
+    }
+    
+    .table tbody tr:hover {
+      background: var(--gray-200);
+    }
+    
+    .table tbody tr.selected {
+      background: rgba(97, 97, 255, 0.1);
+      outline: 2px solid var(--primary);
+    }
+    
+    .table td {
+      padding: 12px 16px;
+      font-size: 13px;
+      color: var(--gray-700);
+    }
+    
+    .table tbody tr td.even {
+      background: var(--gray-100);
+    }
+  </style>
+</head>
+<body>
+  <!-- KPIs -->
+  <div class="kpis">
+    <div class="kpi-card">
+      <div class="kpi-icon">📊</div>
+      <div class="kpi-number">128</div>
+      <div class="kpi-label">Itens visíveis</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-icon">✅</div>
+      <div class="kpi-number">47</div>
+      <div class="kpi-label">Concluídos</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-icon">⏰</div>
+      <div class="kpi-number">15</div>
+      <div class="kpi-label">Atrasados</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-icon">📅</div>
+      <div class="kpi-number">8</div>
+      <div class="kpi-label">Próximos 7 dias</div>
+    </div>
+  </div>
+  
+  <!-- Widgets -->
+  <div class="widgets">
+    <div class="widget">
+      <h3>Itens por tipo</h3>
+      <div class="bar-row">
+        <span class="bar-label">Teoria</span>
+        <span class="bar-track">
+          <span class="bar-fill" style="width: 45%;"></span>
+        </span>
+        <span class="bar-value">45</span>
+      </div>
+      <div class="bar-row">
+        <span class="bar-label">Prática</span>
+        <span class="bar-track">
+          <span class="bar-fill" style="width: 30%;"></span>
+        </span>
+        <span class="bar-value">30</span>
+      </div>
+      <div class="bar-row">
+        <span class="bar-label">Laboratório</span>
+        <span class="bar-track">
+          <span class="bar-fill" style="width: 25%;"></span>
+        </span>
+        <span class="bar-value">25</span>
+      </div>
+    </div>
+    
+    <div class="widget">
+      <h3>Carga por pessoa</h3>
+      <div class="bar-row">
+        <span class="bar-label">Ana Silva</span>
+        <span class="bar-track">
+          <span class="bar-fill" style="width: 80%;"></span>
+        </span>
+        <span class="bar-value">32</span>
+      </div>
+      <div class="bar-row">
+        <span class="bar-label">Carlos Lima</span>
+        <span class="bar-track">
+          <span class="bar-fill" style="width: 60%;"></span>
+        </span>
+        <span class="bar-value">24</span>
+      </div>
+    </div>
+  </div>
+  
+  <!-- Kanban Board -->
+  <div class="kanban-board">
+    <h3 style="margin: 0 0 16px; font-size: 14px; font-weight: 500; color: var(--gray-700);">Minha Disciplina de Programação</h3>
+    
+    <div class="kanban-group" style="border-left-color: var(--primary);">
+      <div class="group-header">
+        <span class="group-title">A Fazer</span>
+        <span class="item-count">5 itens</span>
+      </div>
+      <div class="kanban-column">
+        <button class="add-item-btn">+ Adicionar</button>
+        <div class="kanban-card">
+          <div class="card-title">Entregar Prova Final</div>
+          <div class="card-sub">Prazo: 03/12</div>
+        </div>
+        <div class="kanban-card">
+          <div class="card-title">Estudar Redux</div>
+          <div class="card-sub">Prazo: 05/12</div>
+        </div>
+      </div>
+    </div>
+    
+    <div class="kanban-group" style="border-left-color: var(--green);">
+      <div class="group-header">
+        <span class="group-title">Em Progresso</span>
+        <span class="item-count">3 itens</span>
+      </div>
+      <div class="kanban-column">
+        <button class="add-item-btn">+ Adicionar</button>
+        <div class="kanban-card">
+          <div class="card-title">Trabalho de Lab</div>
+          <div class="card-sub">Status: 70%</div>
+        </div>
+      </div>
+    </div>
+    
+    <div class="kanban-group" style="border-left-color: var(--orange);">
+      <div class="group-header">
+        <span class="group-title">Concluído</span>
+        <span class="item-count">2 itens</span>
+      </div>
+      <div class="kanban-column">
+        <button class="add-item-btn">+ Adicionar</button>
+        <div class="kanban-card">
+          <div class="card-title">Entregar TCC</div>
+          <div class="card-sub">Data: 15/12</div>
+        </div>
+      </div>
+    </div>
+  </div>
+  
+  <!-- Table -->
+  <div style="margin-top: 48px;">
+    <table class="table">
+      <thead>
+        <tr>
+          <th class="sortable">Título <span class="sort-icon">▲▼</span></th>
+          <th class="sortable">Tipo <span class="sort-icon">▲▼</span></th>
+          <th class="sortable">Prazo</th>
+          <th class="sortable">Status</th>
+          <th class="sortable">Ação</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Prova Final de Lógica</td>
+          <td>Teoria</td>
+          <td>03/12/2026</td>
+          <td><span style="background: var(--primary); color: white; padding: 2px 6px; border-radius: 10px; font-size: 10px;">A Fazer</span></td>
+          <td>📝 Editar</td>
+        </tr>
+        <tr>
+          <td>Trabalho de Lab 3</td>
+          <td>Laboratório</td>
+          <td>01/12/2026</td>
+          <td><span style="background: var(--green); color: white; padding: 2px 6px; border-radius: 10px; font-size: 10px;">Concluído</span></td>
+          <td>✅ Ver</td>
+        </tr>
+        <tr>
+          <td>Entregar TCC</td>
+          <td>Prática</td>
+          <td>15/12/2026</td>
+          <td><span style="background: var(--orange); color: white; padding: 2px 6px; border-radius: 10px; font-size: 10px;">Em andamento</span></td>
+          <td>📋 Detalhes</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</body>
+</html>

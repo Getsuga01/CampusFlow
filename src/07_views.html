@@ -188,6 +188,15 @@ function renderDash(box, b) {
     ${kpiCard(ic('ok', 20), '#00c875', done.length, 'Concluídos')}
     ${kpiCard(ic('clock', 20), '#e2445c', over.length, 'Atrasados')}
     ${kpiCard(ic('cal', 20), '#fdab3d', soon.length, 'Próximos 7 dias')}</div><div class="dash-grid">`;
+  // Métricas adicionais por disciplina
+  const discs = {};
+  items.forEach(i => {
+    const c = b.columns.find(x => x.type === 'dropdown' && /^(Teoria|Prática|Lab)$/i.test(x.title));
+    if (c && i.column_values[c.id]) {
+      const t = String(i.column_values[c.id]);
+      discs[t] = (discs[t] || 0) + 1;
+    }
+  });
   if (sCol) {
     const segs = (sCol.settings.labels || []).map(l => ({ label: l.label, color: l.color, v: items.filter(i => i.column_values[sCol.id] === l.label).length })).filter(s => s.v > 0);
     const total = items.filter(i => i.column_values[sCol.id]).length;
@@ -200,6 +209,10 @@ function renderDash(box, b) {
   h += `<div class="widget"><div class="w-title">Itens por grupo</div>${gRows.map(r => barRow(r, Math.max(1, ...gRows.map(x => x.v)))).join('')}</div>`;
   const pRows = state.users.filter(u => u.id !== 'sys').map(u => ({ label: u.name, color: u.color, v: items.filter(i => b.columns.some(c => c.type === 'people' && (i.column_values[c.id] || []).includes(u.id))).length })).filter(r => r.v > 0).sort((a, c) => c.v - a.v).slice(0, 6);
   h += `<div class="widget"><div class="w-title">Carga por pessoa</div>${pRows.length ? pRows.map(r => barRow(r, Math.max(1, ...pRows.map(x => x.v)))).join('') : emptyNote('Nenhum responsável atribuído.')}</div>`;
+  // Widget: itens por tipo/discipina
+  if (Object.keys(discs).length) {
+    h += `<div class="widget"><div class="w-title">Itens por tipo</div>${Object.entries(discs).map(([tipo, qtd]) => `<div class="bar-row"><span class="b-lbl">${esc(tipo)}</span><span class="b-track"><span class="b-fill" style="width:${Math.round(qtd / items.length * 100)}%;background:var(--primary)"></span></span><span class="b-val">${qtd}</span></div>`).join('')}</div>`;
+  }
   const nums = b.columns.filter(c => ['number', 'progress', 'rating'].includes(c.type));
   if (nums.length) {
     h += `<div class="widget"><div class="w-title">Médias do quadro</div>${nums.map(c => {
@@ -232,6 +245,21 @@ function parseCell(c, v) { if (c.type === 'number') return COL_TYPES.number.pars
 /* ---------------- Visualizador/editor de Código ---------------- */
 let codeEditOpen = false;
 let cmCtx = null;
+const CODE_LANGS_EXT = {
+  python: { ext: 'py', label: 'Python', color: '#3572a5' },
+  javascript: { ext: 'js', label: 'JavaScript', color: '#b8860b' },
+  typescript: { ext: 'ts', label: 'TypeScript', color: '#3178c6' },
+  java: { ext: 'java', label: 'Java', color: '#b07219' },
+  c: { ext: 'c', label: 'C', color: '#556b8d' },
+  cpp: { ext: 'cpp', label: 'C++', color: '#f34b7d' },
+  csharp: { ext: 'cs', label: 'C#', color: '#178600' },
+  sql: { ext: 'sql', label: 'SQL', color: '#c77b00' },
+  json: { ext: 'json', label: 'JSON', color: '#292e33' },
+  html: { ext: 'html', label: 'HTML', color: '#e34c26' },
+  css: { ext: 'css', label: 'CSS', color: '#563d7c' },
+  bash: { ext: 'sh', label: 'Bash', color: '#5a9e2f' },
+  plain: { ext: 'txt', label: 'Texto', color: '#6d7386' },
+};
 function openCodeModal(bi) {
   const [bid, iid, cid] = bi.split(':');
   const b = findBoard(bid), it = findItem(bid, iid);
@@ -240,10 +268,11 @@ function openCodeModal(bi) {
   codeEditOpen = false;
   cmCtx = { bid, iid, cid, cTitle: c.title };
   const v = it.column_values[cid] || { lang: 'python', code: '' };
+  const cfg = CODE_LANGS_EXT[v.lang] || CODE_LANGS_EXT.plain;
   openModal(`<h2>${ic('code', 20)} <span class="code-file">${esc(it.name)}</span></h2>
   <p class="m-sub">Visualizador de código da entrega — campo “${esc(c.title)}”. Realce de sintaxe, numeração de linhas, copiar e baixar.</p>
   <div class="code-toolbar">
-    <select id="cmLang">${Object.keys(CODE_LANGS).map(l => `<option value="${l}" ${(v.lang || 'python') === l ? 'selected' : ''}>${esc(CODE_LANGS[l].label)}</option>`).join('')}</select>
+    <select id="cmLang">${Object.keys(CODE_LANGS_EXT).map(l => `<option value="${l}" ${(v.lang || 'python') === l ? 'selected' : ''}>${esc(CODE_LANGS_EXT[l].label)}</option>`).join('')}</select>
     <span class="badge" id="cmInfo">${v.code ? v.code.split('\n').length + ' linhas' : 'vazio'}</span>
     <span style="flex:1"></span>
     <button class="mini-btn" id="cmCopy">${ic('copy', 13)} Copiar</button>
@@ -330,13 +359,39 @@ function cmCopyFallback(txt, done) {
 function cmDownload() {
   const { it, v } = cmCur();
   if (!v.code) return toast('Nada para baixar', 'err');
-  const cfg = CODE_LANGS[v.lang] || CODE_LANGS.plain;
+  const cfg = CODE_LANGS_EXT[v.lang] || CODE_LANGS_EXT.plain;
   const slug = (it.name || 'codigo').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'codigo';
   const blob = new Blob([v.code], { type: 'text/plain' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob); a.download = slug + '.' + cfg.ext; a.click();
   URL.revokeObjectURL(a.href);
   toast('Arquivo ' + esc(slug + '.' + cfg.ext) + ' baixado', 'ok');
+}
+// Extensões auxiliares para realce
+const highlightCode = (line, lang) => {
+  const cfg = CODE_LANGS_EXT[lang] || CODE_LANGS_EXT.plain;
+  const alts = [];
+  if (cfg.line) alts.push(['tok-com', cfg.line]);
+  alts.push(['tok-str', '"(?:[^"\\\\]|\\\\.)*"|\'(?:[^\'\\\\]|\\\\.)*\'|`(?:[^`\\\\]|\\\\.)*`']);
+  alts.push(['tok-num', '#[0-9a-fA-F]{3,8}\\b|\\b0x[0-9a-fA-F]+\\b|\\b\\d+(?:\\.\\d+)?\\b']);
+  if (cfg.keywords.length) alts.push(['tok-key', '\\b(?:' + cfg.keywords.map(k => escRe(k)).join('|') + ')\\b']);
+  alts.push(['tok-fn', '[A-Za-z_$][\\w$]*(?=\\s*\\()]');
+  let re;
+  try { re = new RegExp(alts.map(a => '(' + a[1] + ')').join('|'), 'g'); } catch (e) { return esc(line); }
+  let out = '', last = 0, m;
+  while ((m = re.exec(line))) {
+    out += esc(line.slice(last, m.index));
+    let gi = -1;
+    for (let i = 1; i < m.length; i++) if (m[i] !== undefined) { gi = i; break; }
+    out += gi > 0 ? `<span class="${alts[gi - 1][0]}">${esc(m[0])}</span>` : esc(m[0]);
+    last = m.index + m[0].length;
+    if (!m[0].length) re.lastIndex++;
+  }
+  return out + esc(line.slice(last));
+};
+function codeViewHTML(src, lang) {
+  const lines = String(src).split('\n');
+  return `<div class="code-view">${lines.map((ln, i) => `<div class="cl"><span class="cln">${i + 1}</span><span class="clc">${highlightCode(ln, lang) || '&nbsp;'}</span></div>`).join('')}</div>`;
 }
 function peopleEditorHTML(bi) {
   const [bid, iid, cid] = bi.split(':');

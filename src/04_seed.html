@@ -47,7 +47,74 @@ function applyCodeSamples(boards) {
 /* ---- Templates (usados na criação de quadros e na semente) ---- */
 const TEMPLATES = [
   {
-    id: 'tpl-trabalhos', name: 'Trabalhos e Provas', emoji: '📚', desc: 'Entregas, prazos e notas por disciplina — visão do estudante.',
+    id: 'tpl-estagio', name: 'Estágio', emoji: '💼', desc: 'Controle de estágio com horas, empresa e supervisor.',
+    build(T) {
+      const g1 = mkGroup('g-plan', 'Planejamento', '#579bfc', 10), g2 = mkGroup('g-exec', 'Em execução', '#fdab3d', 20), g3 = mkGroup('g-fim', 'Concluído', '#00c875', 30);
+      return {
+        columns: [col('c_status', 'status', 'Status', { settings: { labels: STD_STATUS() } }), col('c_empresa', 'text', 'Empresa'), col('c_supervisor', 'people', 'Supervisor'), col('c_data_inicio', 'date', 'Data de início'), col('c_data_fim', 'date', 'Data prevista de fim'), col('c_horas', 'number', 'Horas semanais', { settings: { suffix: 'h' } }), col('c_avaliacao', 'rating', 'Avaliação')],
+        groups: [g1, g2, g3],
+        items: [
+          mkItem('Procura de vaga', 'g-plan', { c_status: 'A fazer', c_empresa: 'TechStartup X', c_supervisor: ['u1'] }, 10),
+          mkItem('Orientação inicial', 'g-plan', { c_status: 'Em progresso', c_empresa: 'TechStartup X', c_supervisor: ['u1'], c_horas: 20 }, 20),
+          mkItem('Relatório intermediário', 'g-exec', { c_status: 'Em progresso', c_empresa: 'TechStartup X', c_horas: 25, c_avaliacao: 4 }, 10),
+          mkItem('Fim de estágio', 'g-fim', { c_status: 'Concluído', c_empresa: 'TechStartup X', c_horas: 300, c_avaliacao: 5 }, 20),
+        ],
+        automations: [{ id: uid(), enabled: true, trigger: { type: 'status_set', column_id: 'c_status', label: 'Concluído' }, action: { type: 'add_update', text: '✅ Estágio finalizado — parabéns!' } }],
+      };
+    },
+  },
+  {
+    id: 'tpl-disciplinas', name: 'Minhas Disciplinas', emoji: '🎓', desc: 'Visão geral de todas as disciplinas do semestre com prazos e notas.',
+    build(T) {
+      const g1 = mkGroup('g1', 'Disciplina A', '#579bfc', 10), g2 = mkGroup('g2', 'Disciplina B', '#00c875', 20), g3 = mkGroup('g3', 'Disciplina C', '#a25ddc', 30);
+      return {
+        columns: [col('c_tipo', 'dropdown', 'Tipo', { settings: { labels: mkLabels([['Teoria', '#579bfc'], ['Prática', '#00c875'], ['Lab', '#a25ddc']]) } }), col('c_prazo', 'date', 'Prazo'), col('c_status', 'status', 'Status', { settings: { labels: mkLabels([['A fazer', '#c4c4c4'], ['Em andamento', '#fdab3d'], ['Concluído', '#00c875', true]]) } }), col('c_nota', 'number', 'Nota', { settings: { prefix: 'MF: ' } })],
+        groups: [g1, g2, g3],
+        items: [
+          mkItem('Prova final', 'g1', { c_tipo: 'Teoria', c_prazo: T(10), c_status: 'A fazer' }, 10),
+          mkItem('Trabalho final', 'g1', { c_tipo: 'Prática', c_prazo: T(14), c_status: 'Em andamento', c_nota: 7.5 }, 20),
+          mkItem('Laboratório 3', 'g2', { c_tipo: 'Lab', c_prazo: T(5), c_status: 'Concluído', c_nota: 9.0 }, 30),
+          mkItem('Exame substitutivo', 'g3', { c_tipo: 'Teoria', c_prazo: T(8), c_status: 'A fazer' }, 10),
+        ],
+        automations: [],
+      };
+    },
+  },
+  {
+    id: 'tpl-grupo-estudo', name: 'Grupo de Estudo', emoji: '👥', desc: 'Coordenação de grupos de estudo entre colegas.',
+    build(T) {
+      const g1 = mkGroup('g-manha', 'Manhã', '#fdab3d', 10), g2 = mkGroup('g-tarde', 'Tarde', '#579bfc', 20);
+      return {
+        columns: [col('c_dia', 'dropdown', 'Dia', { settings: { labels: mkLabels([['Segunda', '#579bfc'], ['Terça', '#00c875'], ['Quarta', '#fdab3d'], ['Quinta', '#a25ddc'], ['Sexta', '#e2445c']]) } }), col('c_materia', 'text', 'Matéria'), col('c_horario', 'text', 'Horário'), col('c_status', 'status', 'Status', { settings: { labels: mkLabels([['Planejado', '#c4c4c4'], ['Concluído', '#00c875', true]]) } })],
+        groups: [g1, g2],
+        items: [
+          mkItem('Revisão de limite', 'g-manha', { c_dia: 'Segunda', c_materia: 'Cálculo II', c_horario: '08:00', c_status: 'Planejado' }, 10),
+          mkItem('Exercícios de POO', 'g-tarde', { c_dia: 'Quarta', c_materia: 'Programação OO', c_horario: '14:00', c_status: 'Planejado' }, 20),
+          mkItem('Encontro de dúvidas', 'g-manha', { c_dia: 'Sexta', c_materia: 'Cálculo II', c_horario: '09:00', c_status: 'Planejado' }, 30),
+        ],
+        automations: [],
+      };
+    },
+  },
+  {
+    id: 'tpl-carreira', name: 'Desenvolvimento de Carreira', emoji: '🚀', desc: 'Planejamento de metas e projetos para carreira tech.',
+    build(T) {
+      const g1 = mkGroup('g1', 'Curto Prazo', '#579bfc', 10), g2 = mkGroup('g2', 'Médio Prazo', '#00c875', 20), g3 = mkGroup('g3', 'Longo Prazo', '#a25ddc', 30);
+      return {
+        columns: [col('c_titulo', 'text', 'Título/Projeto'), col('c_tipo', 'dropdown', 'Tipo', { settings: { labels: mkLabels([['Certificação', '#579bfc'], ['Projeto', '#00c875'], ['Curso', '#a25ddc'], ['Artigo', '#fdab3d']]) } }), col('c_prazo', 'date', 'Prazo'), col('c_status', 'status', 'Status', { settings: { labels: mkLabels([['Planejado', '#c4c4c4'], ['Em andamento', '#fdab3d'], ['Concluído', '#00c875', true]]) } })],
+        groups: [g1, g2, g3],
+        items: [
+          mkItem('Certificação AWS', 'g1', { c_titulo: 'Certificação AWS Solutions Architect', c_tipo: 'Certificação', c_prazo: T(60), c_status: 'Planejado' }, 10),
+          mkItem('Portffólio GitHub', 'g1', { c_titulo: 'Projetos no GitHub', c_tipo: 'Projeto', c_prazo: T(30), c_status: 'Em andamento' }, 20),
+          mkItem('Curso de React Avançado', 'g2', { c_titulo: 'React Avançado', c_tipo: 'Curso', c_prazo: T(45), c_status: 'Planejado' }, 10),
+          mkItem('Artigo Científico', 'g3', { c_titulo: 'Artigo sobre ML', c_tipo: 'Artigo', c_prazo: T(120), c_status: 'Planejado' }, 20),
+        ],
+        automations: [],
+      };
+    },
+  },
+  {
+    id: 'tpl-branco', name: 'Em branco', emoji: '📝', desc: 'Um quadro simples para começar do zero.',
     build(T) {
       const g1 = mkGroup('g-cal', 'Cálculo II', '#579bfc', 10), g2 = mkGroup('g-poo', 'Programação Orientada a Objetos', '#00c875', 20),
         g3 = mkGroup('g-bd', 'Banco de Dados', '#a25ddc', 30), g4 = mkGroup('g-mp', 'Metodologia de Pesquisa', '#fdab3d', 40);
