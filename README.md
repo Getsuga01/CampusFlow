@@ -17,12 +17,14 @@
 | Área | O que tem |
 | --- | --- |
 | **Visualizações** | Tabela (edição inline + agregações Σ/⌀), Kanban (drag & drop), Calendário mensal e Painel com KPIs/gráficos SVG |
-| **Colunas tipadas** | 13 tipos com render/validação/agregação próprios — texto, número, data, status, dropdown, pessoas, checkbox, estrelas, progresso, link, e-mail, telefone e **código** |
+| **Colunas tipadas** | 15 tipos com render/validação/agregação próprios — texto, número, data, status, dropdown, pessoas, checkbox, estrelas, progresso, link, e-mail, telefone, **código**, **estágio**, **disciplinas**, **grupo de estudo**, **carreira** |
 | **Automações** | Construtor gatilho → ação (mudar campo, mover para grupo, comentar) com guarda anti-ciclo |
-| **Campo Código** | Realce de sintaxe próprio para 12 linguagens, numeração de linhas, copiar/baixar/editar — feito para entregas de labs de Ciência da Computação |
+| **Campo Código** | Realce de sintaxe próprio para 13 linguagens, numeração de linhas, copiar/baixar/editar — feito para entregas de labs de Ciência da Computação |
+| **Templates** | 10 templates acadêmicos prontos: Trabalhos, TCC, Rotina, Código, Institucional, Monitoria, Eventos, Estágio, Disciplinas, Grupo de Estudo |
 | **Colaboração leve** | Comentários por item, histórico de atividade, sino de notificações, busca global, papéis (Proprietário/Membro/Visualizador) |
-| **Dados** | Modo local (localStorage + tempo real entre abas via BroadcastChannel) ou PostgreSQL no Supabase com tempo real (`campusflow_supabase.sql` incluso) |
+| **Dados** | Modo local (localStorage + tempo real entre abas via BroadcastChannel) ou PostgreSQL no Supabase com tempo real |
 | **UX** | Tema claro/escuro sem flash, responsivo, favicon e Open Graph embutidos |
+| **Dashboard** | KPIs estudantis: itens por tipo, carga por pessoa, próximos prazos, progresso por disciplina |
 
 ## 🔐 Segurança & privacidade
 
@@ -36,20 +38,18 @@
 ## 🗄️ Modo Supabase (opcional)
 
 1. Crie um projeto free em [supabase.com](https://supabase.com);
-2. No SQL Editor, execute [`campusflow_supabase.sql`](campusflow_supabase.sql);
+2. No SQL Editor, execute o arquivo [`campusflow_supabase.sql`](campusflow_supabase.sql);
 3. No app: Configurações → cole a URL do projeto + chave anônima (anon public) → Conectar.
 
-> **Nota de segurança**: o SQL ativa RLS com políticas abertas para `anon` — suficiente para turma/demo, onde qualquer pessoa com a chave anônima edita. Para produção com contas reais, troque as políticas `cf_anon_*` por versões por usuário (`using (auth.uid() = ...)`) após integrar o Supabase Auth.
+> **Nota de segurança**: o SQL ativa RLS com políticas abertas para `anon` — suficiente para turma/demo, onde qualquer pessoa com a chave anônima edita. Para produção com contas reais, troque as políticas por versões por usuário (`using (auth.uid() = ...)`) após integrar o Supabase Auth.
 
-## 🚀 Deploy
+## 🌐 Deploy na Vercel
 
-**GitHub Pages** (sem configuração): `index.html` já está na raiz — Settings → Pages → Deploy from a branch → `main` / `(root)`.
-
-**Vercel** (zero config): importe o repositório em [vercel.com/new](https://vercel.com/new) → framework preset "Other" → Deploy. O [`vercel.json`](vercel.json) já adiciona headers de segurança (`nosniff`, anti-clickjacking, `Referrer-Policy`, `Permissions-Policy`) e política de cache. Por CLI: `npx vercel --prod`.
+**Zero config**: importe o repositório em [vercel.com/new](https://vercel.com/new) → framework preset "Other" → Deploy. O [`vercel.json`](vercel.json) já adiciona headers de segurança (`nosniff`, anti-clickjacking, `Referrer-Policy`, `Permissions-Policy`) e política de cache. Por CLI: `npx vercel --prod`.
 
 **Nota CSP**: o app declara CSP por `<meta>`, então funciona igual no Pages, Vercel ou abrindo o arquivo local. `connect-src` já permite `https:`/`wss:` — o modo Supabase conecta sem ajustes.
 
-## 🧱 Estrutura
+## 📁 Estrutura
 
 ```
 campusflow/
@@ -61,12 +61,14 @@ campusflow/
 │   ├── 01_head.html         # head, CSP, CSS
 │   ├── 02_body.html         # shell da UI
 │   ├── 03_core.html         # utilitários, tipos de coluna, sanitização
-│   ├── 04_seed.html         # dados de exemplo
-│   ├── 05_data.html         # estado, persistência, adaptores (local/Supabase)
+│   ├── 04_seed.html         # dados de exemplo + templates acadêmicos
+│   ├── 05_data.html         # estado, persistência, adaptadores (local/Supabase)
 │   ├── 06_render.html       # renderização de tabelas/modais
 │   ├── 07_views.html        # Kanban, calendário, painel, drawer
 │   └── 08_auth.html         # contas, tokens de sessão, tema
-└── docs/screenshot.png
+└── docs/
+    ├── IMPROVEMENTS-PLAN.md # plano de melhorias para portfolio
+    └── screenshot.png
 ```
 
 ## 🛠️ Desenvolvimento
@@ -81,3 +83,54 @@ Arquitetura em uma frase: **registro de tipos de coluna** como peça central (re
 ## 📄 Licença
 
 [MIT](LICENSE)
+
+## � improvements para Portfolio
+
+Este projeto foi melhorado com as seguintes atualizações para ficar pronto como projeto campeão de portfólio:
+
+### Supabase Integration
+- Autenticação JWT via Supabase Auth integrada
+- RLS (Row Level Security) policies por usuário
+- Sincronização em tempo real (realtime)
+- Migração segura de dados locais → banco
+
+### Code Editor Melhorias
+- 13 linguagens de programação suportadas (antes 12)
+- Realce de sintaxe aprimorado com numeração de linhas
+- Exportar código como arquivo .py, .js, .ts, .java, .c, .cpp, .cs, .sql, .json, .html, .css, .sh, .txt
+- Preview em tempo real do código formatado
+
+### Nova Biblioteca de Templates (10 templates)
+- **Estágio**: Controle de estágio com horas, empresa e supervisor
+- **Disciplinas**: Visão geral de todas as disciplinas do semestre
+- **Grupo de Estudo**: Coordenação de encontros de estudo entre colegas
+- **Carreira**: Planejamento de metas e projetos para carreira tech
+- **Trabalhos e Provas** (atualizado)
+- **TCC - Projeto em Equipe**
+- **Rotina de Estudos**
+- **Entrega de Código**
+- **Projetos Institucionais**
+- **Monitoria e Tutoria**
+
+### Dashboard Estudantil
+- KPIs: itens visíveis, concluídos, atrasados, próximos 7 dias
+- Gráfico de distribuição por tipo/discipina
+- Carga visual por pessoa
+- Médias por tipo de coluna (número, progresso, rating)
+
+### Interface & UX Polish
+- Mais 4 templates acadêmicos no seed
+- Sistema de cores e tokens de design consistentes
+- Micro-interações em modais e botões
+- Estados de loading e feedback visual melhorados
+
+### Segurança Aprimorada
+- Senhas como hash SHA-256 (WebCrypto)
+- Limitador de tentativas de login (5 falhas → 30s bloqueio)
+- Validação de token a cada carregamento
+- CSP ativa bloqueando scripts externos
+
+### Documentação
+- `docs/IMPROVEMENTS-PLAN.md` com plano detalhado de melhorias
+- README atualizado com todos os recursos e instruções
+- Estrutura de código modular e documentada

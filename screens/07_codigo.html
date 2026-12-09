@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="pt-Br">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CampusFlow - Código</title>
+  
+  <!-- CSP -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+  
+  <!-- Design Tokens -->
+  <style>
+    :root {
+      --primary: #6161ff;
+      --primary-light: #a3a3ff;
+      --gray-50: #fafafa;
+      --gray-100: #f8f9fa;
+      --gray-200: #e9ecef;
+      --gray-300: #dee2e6;
+      --gray-500: #6c757d;
+      --gray-700: #343a40;
+      --gray-900: #1a1a2e;
+      --red: #e2445c;
+      --green: #00c875;
+      --orange: #fdab3d;
+      --blue: #579bfc;
+    }
+    
+    * { box-sizing: border-box; }
+    
+    body {
+      background: var(--gray-50);
+      font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+      margin: 0;
+      padding: 24px;
+    }
+    
+    .code-modal-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,0.5);
+      backdrop-filter: blur(4px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 1000;
+    }
+    
+    .code-modal {
+      background: var(--white, #fff);
+      border-radius: 8px;
+      width: 90%;
+      max-width: 800px;
+      max-height: 90vh;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+    
+    .code-modal-header {
+      padding: 20px 24px;
+      border-bottom: 1px solid var(--gray-200);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    
+    .code-modal-title {
+      font-size: 18px;
+      font-weight: 500;
+      color: var(--gray-700);
+    }
+    
+    .code-modal-close {
+      width: 30px;
+      height: 30px;
+      background: transparent;
+      border: none;
+      cursor: pointer;
+      padding: 0;
+    }
+    
+    .code-modal-body {
+      padding: 24px;
+      overflow-y: auto;
+      flex: 1;
+    }
+    
+    .code-toolbar {
+      padding: 12px 24px;
+      background: var(--gray-50);
+      border-bottom: 1px solid var(--gray-200);
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    
+    .code-lang-select {
+      padding: 8px 12px;
+      border: 1px solid var(--gray-300);
+      border-radius: 6px;
+      background: var(--white);
+      font-size: 13px;
+      cursor: pointer;
+    }
+    
+    .code-info {
+      font-size: 12px;
+      color: var(--gray-500);
+    }
+    
+    .code-view {
+      font-family: 'SF Mono', 'Consolas', 'Monaco', monospace;
+      font-size: 13px;
+      line-height: 1.6;
+      background: var(--gray-50);
+      padding: 24px;
+      border-radius: 4px;
+      overflow-x: auto;
+    }
+    
+    .code-line {
+      display: flex;
+      align-items: baseline;
+      padding: 4px 0;
+    }
+    
+    .line-number {
+      color: var(--gray-400);
+      width: 40px;
+      font-size: 11px;
+      text-align: right;
+      margin-right: 8px;
+      user-select: none;
+    }
+    
+    .line-content {
+      flex: 1;
+    }
+    
+    .token-keyword {
+      color: var(--blue);
+      font-weight: 600;
+    }
+    
+    .token-string {
+      color: var(--orange);
+    }
+    
+    .token-number {
+      color: var(--green);
+    }
+    
+    .token-function {
+      color: var(--primary);
+    }
+    
+    .token-comment {
+      color: var(--gray-500);
+      font-style: italic;
+    }
+    
+    .toolbar-btn {
+      padding: 6px 12px;
+      background: transparent;
+      border: 1px solid var(--gray-300);
+      border-radius: 4px;
+      font-size: 12px;
+      color: var(--gray-700);
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    
+    .toolbar-btn:hover {
+      background: var(--gray-100);
+    }
+    
+    .toolbar-btn.primary {
+      background: var(--primary);
+      color: white;
+      border-color: var(--primary);
+    }
+  </style>
+</head>
+<body>
+  <!-- Code Editor Modal -->
+  <div class="code-modal-overlay" id="modalOverlay">
+    <div class="code-modal" id="codeModal">
+      <div class="code-modal-header">
+        <h2 class="code-modal-title">Visualizador de Código</h2>
+        <button class="code-modal-close" aria-label="Fechar"></button>
+      </div>
+      
+      <div class="code-modal-body" id="codeBody">
+        <!-- Code view will be injected here -->
+      </div>
+      
+      <div class="code-toolbar">
+        <select class="code-lang-select" id="cmLang">
+          <option value="python">Python</option>
+          <option value="javascript">JavaScript</option>
+          <option value="typescript">TypeScript</option>
+          <option value="java">Java</option>
+          <option value="c">C</option>
+          <option value="cpp">C++</option>
+          <option value="csharp">C#</option>
+          <option value="sql">SQL</option>
+          <option value="json">JSON</option>
+          <option value="html">HTML</option>
+          <option value="css">CSS</option>
+          <option value="bash">Bash</option>
+          <option value="plain">Texto</option>
+        </select>
+        <span class="code-info" id="cmInfo">0 linhas</span>
+        
+        <button class="toolbar-btn" id="cmCopy">Copiar</button>
+        <button class="toolbar-btn primary" id="cmDl">Baixar</button>
+        <button class="toolbar-btn" id="cmEdit">Editar</button>
+        <button class="toolbar-btn danger" id="cmClear">Limpar</button>
+      </div>
+    </div>
+  </div>
+  
+  <script>
+    // Sample code for demonstration
+    const sampleCode = `/* Visualizador de Código - CampusFlow */
+function soma(a, b) {
+  return a + b;
+}
+
+// Exemplo de uso
+const resultado = soma(5, 3);
+console.log(resultado); // 8
+
+// Classes
+class Contador {
+  constructor() {
+    this.contagem = 0;
+  }
+  
+  incrementar() {
+    this.contagem++;
+    return this.contagem;
+  }
+  
+  zerar() {
+    this.contagem = 0;
+  }
+}
+
+const contador = new Contador();
+console.log(contador.incrementar()); // 1
+console.log(contador.zerar()); // 0`;
+
+// Simple syntax highlighting
+function highlightCode(line, lang) {
+  const keywords = {
+    python: ['def', 'return', 'class', 'import', 'from', 'as', 'if', 'else', 'for', 'while', 'try', 'except'],
+    javascript: ['function', 'return', 'class', 'import', 'export', 'const', 'let', 'var', 'if', 'else', 'for', 'while', 'try', 'catch'],
+    typescript: ['interface', 'type', 'enum', 'namespace', 'function', 'return', 'class', 'import', 'export'],
+    java: ['public', 'private', 'protected', 'static', 'void', 'class', 'interface', 'implements', 'extends'],
+    c: ['int', 'float', 'char', 'return', 'if', 'else', 'for', 'while', 'switch', 'case'],
+    cpp: ['class', 'template', 'using', 'namespace', 'return', 'if', 'else', 'for', 'while', 'switch'],
+    csharp: ['public', 'private', 'protected', 'static', 'void', 'class', 'interface', 'override'],
+    sql: ['SELECT', 'FROM', 'WHERE', 'INSERT', 'UPDATE', 'DELETE', 'CREATE', 'TABLE', 'JOIN'],
+    json: ['{', '}', ':', ','],
+    html: ['<div', '<span', '<p', '<a', '</div', '</span', '</p'],
+    css: ['.class', '#id', 'font-size', 'color', 'margin', 'padding'],
+    bash: ['#!/bin/bash', 'cd', 'ls', 'grep', 'echo', 'cat'],
+    plain: []
+  };
+  
+  const tokens = keywords[lang] || keywords.plain;
+  let highlighted = line;
+  
+  tokens.forEach(token => {
+    const regex = new RegExp(`\\b${token}\\b`, 'g');
+    highlighted = highlighted.replace(regex, `<span class="token-keyword">${token}</span>`);
+  });
+  
+  // Strings
+  const stringRegex = /"(?:[^"\\\\]|\\\\.)*"|'(?:[^'\\\\]|\\\\.)*'/g;
+  highlighted = highlighted.replace(stringRegex, '<span class="token-string">$&</span>');
+  
+  // Numbers
+  const numberRegex = /\\b[0-9]+\\b/g;
+  highlighted = highlighted.replace(numberRegex, '<span class="token-number">$&</span>');
+  
+  // Comments
+  const commentRegex = /\\/\\*[\\s\\S]*?\\*\\/|\\/\\/[^\\n]*/g;
+  highlighted = highlighted.replace(commentRegex, '<span class="token-comment">$&</span>');
+  
+  return highlighted || '&nbsp;';
+}
+
+// Render code view
+function renderCodeView(code, lang) {
+  const lines = code.split('\\n');
+  let html = '';
+  
+  lines.forEach((line, i) => {
+    const highlighted = highlightCode(line, lang) || '&nbsp;';
+    html += `<div class="code-line">
+      <span class="line-number">${i + 1}</span>
+      <span class="line-content">${highlighted}</span>
+    </div>`;
+  });
+  
+  return `<div class="code-view">${html}</div>`;
+}
+
+// Initialize modal
+document.getElementById('cmLang').addEventListener('change', (e) => {
+  const lang = e.target.value;
+  document.getElementById('cmInfo').textContent = sampleCode.split('\\n').length + ' linhas';
+  document.getElementById('codeBody').innerHTML = renderCodeView(sampleCode, lang);
+});
+
+// Copy functionality
+document.getElementById('cmCopy').addEventListener('click', () => {
+  const code = sampleCode;
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(code).then(() => {
+      alert('Código copiado!');
+    });
+  } else {
+    const textarea = document.createElement('textarea');
+    textarea.value = code;
+    document.body.appendChild(textarea);
+    textarea.select();
+    try {
+      document.execCommand('copy');
+      alert('Código copiado!');
+    } catch (e) {
+      alert('Não foi possível copiar');
+    }
+    document.body.removeChild(textarea);
+  }
+});
+
+// Download functionality
+document.getElementById('cmDl').addEventListener('click', () => {
+  const extension = {python: 'py', javascript: 'js', typescript: 'ts', java: 'java', c: 'c', cpp: 'cpp', csharp: 'cs', sql: 'sql', json: 'json', html: 'html', css: 'css', bash: 'sh', plain: 'txt'}[document.getElementById('cmLang').value] || 'txt';
+  const blob = new Blob([sampleCode], {type: 'text/plain'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'codigo.' + extension;
+  a.click();
+  URL.revokeObjectURL(a.href);
+  alert('Arquivo ' + extension + ' baixado');
+});
+
+// Edit toggle
+let isEditing = false;
+document.getElementById('cmEdit').addEventListener('click', () => {
+  isEditing = !isEditing;
+  const editBtn = document.getElementById('cmEdit');
+  editBtn.innerHTML = isEditing ? 'Salvar' : 'Editar';
+  if (isEditing) {
+    alert('Modo edição - digite no console para testar');
+  }
+});
+
+// Open modal
+document.body.addEventListener('click', (e) => {
+  if (e.target.matches('[data-open-modal]')) {
+    const lang = e.target.getAttribute('data-lang') || 'python';
+    document.getElementById('cmLang').value = lang;
+    document.getElementById('cmInfo').textContent = sampleCode.split('\\n').length + ' linhas';
+    document.getElementById('codeBody').innerHTML = renderCodeView(sampleCode, lang);
+    document.getElementById('modalOverlay').style.display = 'flex';
+  }
+});
+
+document.querySelector('.code-modal-close').addEventListener('click', () => {
+  document.getElementById('modalOverlay').style.display = 'none';
+});
+
+document.getElementById('modalOverlay').addEventListener('click', (e) => {
+  if (e.target === document.getElementById('modalOverlay')) {
+    document.getElementById('modalOverlay').style.display = 'none';
+  }
+});
+  </script>
+</body>
+</html>

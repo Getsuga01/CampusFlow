@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="pt-Br">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CampusFlow - Tema</title>
+  
+  <!-- CSP -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+  
+  <!-- Design Tokens -->
+  <style>
+    :root {
+      --primary: #6161ff;
+      --primary-light: #a3a3ff;
+      --gray-50: #fafafa;
+      --gray-100: #f8f9fa;
+      --gray-200: #e9ecef;
+      --gray-300: #dee2e6;
+      --gray-500: #6c757d;
+      --gray-700: #343a40;
+      --gray-900: #1a1a2e;
+      --red: #e2445c;
+      --green: #00c875;
+      --orange: #fdab3d;
+    }
+    
+    * { box-sizing: border-box; }
+    
+    body {
+      background: var(--gray-50);
+      font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+      margin: 0;
+      padding: 48px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 32px;
+    }
+    
+    .theme-section {
+      background: var(--white, #fff);
+      border-radius: 16px;
+      padding: 32px;
+      width: 100%;
+      max-width: 500px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+    }
+    
+    .theme-section h2 {
+      margin: 0 0 24px;
+      font-size: 18px;
+      font-weight: 500;
+      color: var(--gray-700);
+    }
+    
+    .color-swatch {
+      width: 32px;
+      height: 32px;
+      border: 2px solid var(--gray-300);
+      border-radius: 4px;
+      margin-right: 8px;
+      flex-shrink: 0;
+    }
+    
+    .theme-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(48px, 1fr));
+      gap: 8px;
+      margin: 16px 0;
+    }
+    
+    .theme-control {
+      padding: 12px;
+      border: 1px solid var(--gray-300);
+      border-radius: 8px;
+      margin: 8px 0;
+      width: 100%;
+    }
+    
+    .theme-control:focus {
+      outline: 2px solid var(--primary);
+      border-color: var(--primary);
+    }
+    
+    .preview-box {
+      padding: 24px;
+      background: var(--gray-50);
+      border-radius: 8px;
+      margin: 16px 0;
+      text-align: center;
+    }
+    
+    .preview-box dark {
+      background: var(--gray-900);
+      color: var(--gray-100);
+    }
+  </style>
+</head>
+<body>
+  <div class="theme-section">
+    <h2>Configurações de Tema</h2>
+    
+    <div class="preview-box" id="themePreview">
+      <div style="font-size: 24px; margin-bottom: 8px;">CampusFlow</div>
+      <p style="color: var(--gray-600);">Sua vida acadêmica em fluxos</p>
+    </div>
+    
+    <h3>Cores Principais</h3>
+    <div class="theme-grid">
+      <div style="background: var(--primary);"></div>
+      <div style="background: var(--green);"></div>
+      <div style="background: var(--orange);"></div>
+      <div style="background: var(--red);"></div>
+      <div style="background: var(--purple, #a25ddc);"></div>
+    </div>
+    
+    <h3>Configurações</h3>
+    <label for="fontSize">Tamanho da fonte:</label>
+    <input type="range" id="fontSize" min="12" max="24" value="14" class="theme-control">
+    
+    <label for="radius">Border radius:</label>
+    <input type="range" id="radius" min="4" max="24" value="12" class="theme-control">
+    
+    <h3>Modo Visual</h3>
+    <label class="radio-group">
+      <input type="radio" name="theme" value="light" checked>
+      Modo Claro
+    </label>
+    <label class="radio-group">
+      <input type="radio" name="theme" value="dark">
+      Modo Escuro
+    </label>
+    <label class="radio-group">
+      <input type="radio" name="theme" value="system">
+      Sistema
+    </label>
+    
+    <button class="btn-primary" style="width: 100%; margin-top: 32px;">
+      Aplicar Configurações
+    </button>
+  </div>
+  
+  <script>
+    // Theme system
+    const prefersDark = window.matchMedia('(prefers-color-scheme: dark)');
+    
+    // Apply initial theme
+    function applyTheme(theme) {
+      const root = document.documentElement;
+      const preview = document.getElementById('themePreview');
+      
+      if (theme === 'dark' || (theme === 'system' && prefersDark.matches)) {
+        root.classList.add('dark');
+        preview.style.background = 'var(--gray-900)';
+        preview.style.color = 'var(--gray-100)';
+      } else {
+        root.classList.remove('dark');
+        preview.style.background = 'var(--gray-50)';
+        preview.style.color = 'var(--gray-900)';
+      }
+    }
+    
+    // Listen for system changes
+    prefersDark.addEventListener('change', (e) => {
+      applyTheme(document.querySelector('input[name="theme"]:checked').value);
+    });
+    
+    // Handle radio button changes
+    document.querySelectorAll('input[name="theme"]').forEach(radio => {
+      radio.addEventListener('change', () => {
+        applyTheme(radio.value);
+      });
+    });
+    
+    // Handle range inputs (simulated - would affect actual CSS vars)
+    document.getElementById('fontSize').addEventListener('change', (e) => {
+      console.log('Tamanho da fonte:', e.target.value + 'px');
+    });
+    
+    document.getElementById('radius').addEventListener('change', (e) => {
+      console.log('Border radius:', e.target.value + 'px');
+    });
+    
+    // Initial apply
+    applyTheme('light');
+  </script>
+</body>
+</html>

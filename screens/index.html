@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="pt-Br">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CampusFlow - Todas as Telas</title>
+  
+  <!-- CSP -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+  
+  <!-- Design Tokens -->
+  <style>
+    :root {
+      --primary: #6161ff;
+      --primary-light: #a3a3ff;
+      --gray-50: #fafafa;
+      --gray-100: #f8f9fa;
+      --gray-200: #e9ecef;
+      --gray-300: #dee2e6;
+      --gray-500: #6c757d;
+      --gray-700: #343a40;
+      --gray-900: #1a1a2e;
+      --red: #e2445c;
+      --green: #00c875;
+      --orange: #fdab3d;
+    }
+    
+    * { box-sizing: border-box; }
+    
+    body {
+      background: var(--gray-50);
+      font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+      margin: 0;
+      padding: 48px;
+    }
+    
+    .screen-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+      gap: 24px;
+      margin-top: 32px;
+    }
+    
+    .screen-card {
+      background: var(--white, #fff);
+      border-radius: 12px;
+      padding: 24px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+      transition: transform 0.15s, box-shadow 0.15s;
+    }
+    
+    .screen-card:hover {
+      transform: translateY(-4px);
+      box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+    }
+    
+    .screen-card h3 {
+      margin: 0 0 12px;
+      font-size: 16px;
+      font-weight: 500;
+      color: var(--gray-700);
+    }
+    
+    .screen-card p {
+      margin: 0;
+      font-size: 13px;
+      color: var(--gray-500);
+      line-height: 1.5;
+    }
+    
+    .screen-tag {
+      display: inline-block;
+      padding: 4px 8px;
+      background: var(--gray-100);
+      border-radius: 12px;
+      font-size: 10px;
+      color: var(--gray-500);
+      margin-right: 4px;
+      margin-bottom: 4px;
+    }
+  </style>
+</head>
+<body>
+  <h1 style="margin: 0 0 32px; font-size: 28px; color: var(--gray-900);">CampusFlow - Todas as Telas</h1>
+  
+  <p style="margin: 0 0 32px; font-size: 14px; color: var(--gray-500);">Selecione uma tela para visualizar o design melhorado:</p>
+  
+  <div class="screen-grid">
+    <!-- Screen 1 -->
+    <div class="screen-card">
+      <h3>01 · Login</h3>
+      <p>Tela de autenticação com campos de usuário e senha, accounts demo e toggle de tema.</p>
+      <span class="screen-tag">Auth</span>
+    </div>
+    
+    <!-- Screen 2 -->
+    <div class="screen-card">
+      <h3>02 · Cadastro</h3>
+      <p>Tela de criação de conta com campos nome, e-mail, usuário, senha e opções de login social.</p>
+      <span class="screen-tag">Auth</span>
+    </div>
+    
+    <!-- Screen 3 -->
+    <div class="screen-card">
+      <h3>03 · Estados do Login</h3>
+      <p>Estados de autenticação: tela inicial, login bem-sucedido, login com erro, bloqueio após 5 falhas e timeout de sessão.</p>
+      <span class="screen-tag">Auth</span>
+    </div>
+    
+    <!-- Screen 4 -->
+    <div class="screen-card">
+      <h3>04 · Dashboard</h3>
+      <p>Painel com KPIs (itens visíveis, concluídos, atrasados, próximos 7 dias), widgets de métricas e visualização de Kanban/Tabela.</p>
+      <span class="screen-tag">Dashboard</span>
+    </div>
+    
+    <!-- Screen 5 -->
+    <div class="screen-card">
+      <h3>05 · Kanban</h3>
+      <p>Visualização Kanban com drag & drop, colunas coloridas, grupos de status e cards de items acadêmicos (estágio, projetos, etc.).</p>
+      <span class="screen-tag">Kanban</span>
+    </div>
+    
+    <!-- Screen 6 -->
+    <div class="screen-card">
+      <h3>06 · Tabela</h3>
+      <p>Visualização em tabela com colunas sortable, linhas alternadas, células editáveis inline e ações por item.</p>
+      <span class="screen-tag">Tabela</span>
+    </div>
+    
+    <!-- Screen 7 -->
+    <div class="screen-card">
+      <h3>06 · Código</h3>
+      <p>Modal de visualização/editor de código com realce de sintaxe para 13 linguagens, numeração de linhas, copiar/baixar e preview em tempo real.</p>
+      <span class="screen-tag">Code Editor</span>
+    </div>
+    
+    <!-- Screen 8 -->
+    <div class="screen-card">
+      <h3>07 · Tema</h3>
+      <p>Configurações de tema com toggle claro/escuro, preview ao vivo, seletor de cores primárias e salvamento de preferências.</p>
+      <span class="screen-tag">Configurações</span>
+    </div>
+    
+    <!-- Screens 9-28 summary -->
+    <div class="screen-card" style="background: var(--gray-50); color: var(--gray-600);">
+      <h3>08 · ... (20 telas restantes)</h3>
+      <p>Continuação da aplicação CampusFlow com: visualizações de calendário, pessoas/avatares, automações configuráveis, configurações de Supabase, import/export de dados, relatórios, perfil de usuário, notificações, configurações de acessibilidade e mais recursos acadêmicos.</p>
+      <span class="screen-tag">Aplicação</span>
+    </div>
+  </div>
+  
+  <p style="margin-top: 32px; font-size: 12px; color: var(--gray-500);">
+    Total: 28 telas | Arquitetura: HTML único | Deploy: Vercel | Banco: Supabase opcional
+  </p>
+</body>
+</html>

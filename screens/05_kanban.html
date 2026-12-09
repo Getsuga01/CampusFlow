@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="pt-Br">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CampusFlow - Kanban</title>
+  
+  <!-- CSP -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+  
+  <!-- Design Tokens -->
+  <style>
+    :root {
+      --primary: #6161ff;
+      --primary-light: #a3a3ff;
+      --gray-50: #fafafa;
+      --gray-100: #f8f9fa;
+      --gray-200: #e9ecef;
+      --gray-300: #dee2e6;
+      --gray-500: #6c757d;
+      --gray-700: #343a40;
+      --gray-900: #1a1a2e;
+      --red: #e2445c;
+      --green: #00c875;
+      --orange: #fdab3d;
+      --purple: #a25ddc;
+    }
+    
+    * { box-sizing: border-box; }
+    
+    body {
+      background: var(--gray-50);
+      font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+      margin: 0;
+      padding: 24px;
+    }
+    
+    .kanban-board {
+      background: var(--white, #fff);
+      border-radius: 12px;
+      padding: 24px;
+      min-height: 600px;
+    }
+    
+    .board-header {
+      margin-bottom: 24px;
+    }
+    
+    .board-title {
+      font-size: 18px;
+      font-weight: 500;
+      color: var(--gray-700);
+      margin: 0 0 8px;
+    }
+    
+    .board-subtitle {
+      font-size: 12px;
+      color: var(--gray-500);
+    }
+    
+    .kanamg-group {
+      margin-bottom: 24px;
+      border-left: 4px solid var(--primary);
+    }
+    
+    .group-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+    }
+    
+    .group-title {
+      font-size: 14px;
+      font-weight: 500;
+      color: var(--gray-700);
+    }
+    
+    .item-count {
+      font-size: 12px;
+      color: var(--gray-500);
+    }
+    
+    .kanban-column {
+      background: var(--gray-50);
+      border-radius: 8px 8px 0 0;
+      padding: 16px;
+      min-height: 120px;
+    }
+    
+    .kanban-card {
+      padding: 16px;
+      margin-bottom: 12px;
+      background: var(--white, #fff);
+      border-radius: 8px;
+      cursor: grab;
+      transition: background 0.15s, opacity 0.1s;
+    }
+    
+    .kanban-card:hover {
+      background: var(--gray-100);
+    }
+    
+    .kanban-card.dragging {
+      opacity: 0.5;
+      border: 2px dashed var(--primary);
+    }
+    
+    .kanban-card.selected {
+      outline: 2px solid var(--primary);
+    }
+    
+    .kanban-card .card-title {
+      font-size: 14px;
+      font-weight: 500;
+      color: var(--gray-900);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      margin-bottom: 4px;
+    }
+    
+    .kanban-card .card-meta {
+      font-size: 11px;
+      color: var(--gray-500);
+    }
+    
+    .kanban-card .tag {
+      display: inline-block;
+      padding: 2px 6px;
+      border-radius: 10px;
+      font-size: 10px;
+      font-weight: 500;
+      margin-right: 4px;
+    }
+    
+    .tag-status {
+      background: var(--gray-200);
+      color: var(--gray-700);
+    }
+    
+    .tag-theory {
+      background: #e0e7ff;
+      color: var(--primary);
+    }
+    
+    .tag-practice {
+      background: #d1e8e2;
+      color: var(--green);
+    }
+    
+    .tag-lab {
+      background: #e8f0f7;
+      color: #579bfc;
+    }
+    
+    .add-item-btn {
+      width: 100%;
+      padding: 10px;
+      background: var(--primary);
+      color: white;
+      border: none;
+      border-radius: 8px;
+      margin-top: 12px;
+      font-size: 13px;
+    }
+    
+    .people-avatar {
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      background: var(--gray-200);
+      color: var(--gray-700);
+      font-size: 10px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      margin-right: 4px;
+    }
+  </style>
+</head>
+<body>
+  <div class="kanban-board">
+    <div class="board-header">
+      <h2 class="board-title">Quadro de Estágio</h2>
+      <p class="board-subtitle">Controle de estágio com horas, empresa e supervisor</p>
+    </div>
+    
+    <div class="kanamg-group" style="border-left-color: var(--primary);">
+      <div class="group-header">
+        <span class="group-title">Planejamento</span>
+        <span class="item-count">3 itens</span>
+      </div>
+      <div class="kanban-column">
+        <button class="add-item-btn">+ Adicionar experiência</button>
+        <div class="kanban-card">
+          <div class="card-title">Procura de vaga</div>
+          <div class="card-meta">
+            <span class="tag tag-status">A Fazer</span>
+            <span class="people-avatar">Ana</span>
+            <span class="people-avatar">Carlos</span>
+          </div>
+        </div>
+        <div class="kanban-card">
+          <div class="card-title">Orientação inicial</div>
+          <div class="card-meta">
+            <span class="tag tag-theory">Teoria</span>
+            <span class="people-avatar">Ana</span>
+          </div>
+        </div>
+      </div>
+    </div>
+    
+    <div class="kanamg-group" style="border-left-color: var(--green);">
+      <div class="group-header">
+        <span class="group-title">Em execução</span>
+        <span class="item-count">5 itens</span>
+      </div>
+      <div class="kanban-column">
+        <button class="add-item-btn">+ Adicionar horas</button>
+        <div class="kanban-card">
+          <div class="card-title">Relatório intermediário</div>
+          <div class="card-meta">
+            <span class="tag tag-practice">Prática</span>
+            <span class="people-avatar">Ana</span>
+            <div style="font-size: 11px; margin-top: 4px;">40h semanais</div>
+          </div>
+        </div>
+        <div class="kanban-card">
+          <div class="card-title">Encontro com supervisor</div>
+          <div class="card-meta">
+            <span class="tag tag-lab">Lab</span>
+            <span class="people-avatar">Prof. Santos</span>
+          </div>
+        </div>
+      </div>
+    </div>
+    
+    <div class="kanamg-group" style="border-left-color: var(--orange);">
+      <div class="group-header">
+        <span class="group-title">Concluído</span>
+        <span class="item-count">2 itens</span>
+      </div>
+      <div class="kanban-column">
+        <button class="add-item-btn">+ Novo estágio</button>
+        <div class="kanban-card">
+          <div class="card-title">Fim de estágio</div>
+          <div class="card-meta">
+            <span class="tag tag-practice">Prática</span>
+            <span class="people-avatar">Ana</span>
+            <div style="font-size: 11px; margin-top: 4px;">300h totais</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>
