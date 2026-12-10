@@ -120,9 +120,16 @@ alter table public.items        enable row level security;
 alter table public.updates      enable row level security;
 alter table public.activity_log enable row level security;
 
-create policy "cf_anon_all_ws"  on public.workspaces   for all to anon using (true) with check (true);
-create policy "cf_anon_all_me"  on public.members      for all to anon using (true) with check (true);
-create policy "cf_anon_all_bds" on public.boards       for all to anon using (true) with check (true);
-create policy "cf_anon_all_it"  on public.items        for all to anon using (true) with check (true);
-create policy "cf_anon_all_up"  on public.updates      for all to anon using (true) with check (true);
-create policy "cf_anon_all_ac"  on public.activity_log for all to anon using (true) with check (true);
+drop policy if exists "cf_anon_all_ws"  on public.workspaces;
+drop policy if exists "cf_anon_all_me"  on public.members;
+drop policy if exists "cf_anon_all_bds" on public.boards;
+drop policy if exists "cf_anon_all_it"  on public.items;
+drop policy if exists "cf_anon_all_up"  on public.updates;
+drop policy if exists "cf_anon_all_ac"  on public.activity_log;
+
+create policy "cf_anon_all_ws"  on public.workspaces   for all to anon, authenticated using (true) with check (true);
+create policy "cf_anon_all_me"  on public.members      for all to anon, authenticated using (true) with check (true);
+create policy "cf_anon_all_bds" on public.boards       for all to anon, authenticated using (true) with check (true);
+create policy "cf_anon_all_it"  on public.items        for all to anon, authenticated using (true) with check (true);
+create policy "cf_anon_all_up"  on public.updates      for all to anon, authenticated using (true) with check (true);
+create policy "cf_anon_all_ac"  on public.activity_log for all to anon, authenticated using (true) with check (true);

@@ -5,7 +5,9 @@
 let state = null;
 let adapterMode = 'local';
 let sbClientRef = null;
+let sbClientCfgKey = '';
 let sbChannel = null;
+let sbLastError = '';
 let suppressRemoteUntil = 0;
 const tabId = uid();
 const LS_KEY = 'campusflow_state_v1';
@@ -128,12 +130,65 @@ function persist(type, p, opts = {}) {
    Supabase — PostgreSQL gratuito com auth e RLS seguros
    ============================================================ */
 const SUPABASE_CDN = 'https://esm.sh/@supabase/supabase-js@2';
+function ensureUuidIds(S) {
+  if (!S) return false;
+  let changed = false;
+  const norm = v => { const u = toUuid(v); if (u !== v) changed = true; return u; };
+  (S.workspaces || []).forEach(w => { w.id = norm(w.id); });
+  (S.boards || []).forEach(b => {
+    b.id = norm(b.id);
+    if (b.workspace_id) b.workspace_id = norm(b.workspace_id);
+    if (b.currentGroup) b.currentGroup = norm(b.currentGroup);
+    (b.groups || []).forEach(g => { g.id = norm(g.id); });
+    (b.automations || []).forEach(a => {
+      if (a.id) a.id = norm(a.id);
+      if (a.action && a.action.type === 'move_group' && a.action.group_id) a.action.group_id = norm(a.action.group_id);
+    });
+    (b.items || []).forEach(it => {
+      it.id = norm(it.id);
+      if (it.group_id) it.group_id = norm(it.group_id);
+    });
+  });
+  (S.updates || []).forEach(u => {
+    u.id = norm(u.id);
+    if (u.board_id) u.board_id = norm(u.board_id);
+    if (u.item_id) u.item_id = norm(u.item_id);
+  });
+  (S.activity || []).forEach(a => {
+    a.id = norm(a.id);
+    if (a.board_id) a.board_id = norm(a.board_id);
+    if (a.item_id) a.item_id = norm(a.item_id);
+  });
+  if (S.current) {
+    if (S.current.workspace) S.current.workspace = norm(S.current.workspace);
+    if (S.current.board) S.current.board = norm(S.current.board);
+  }
+  return changed;
+}
+function sbResetClient() {
+  if (sbChannel) { try { sbChannel.unsubscribe(); } catch (e) {} sbChannel = null; }
+  sbClientRef = null;
+  sbClientCfgKey = '';
+}
+function sbCheck(res, ctx) {
+  if (res && res.error) {
+    const msg = res.error.message || res.error.details || res.error.hint || JSON.stringify(res.error);
+    throw new Error(ctx ? `${ctx}: ${msg}` : msg);
+  }
+  return res;
+}
 async function sbGetClient() {
-  if (sbClientRef) return sbClientRef;
-  const cfg = state.settings.supabase;
-  if (!cfg.url || !cfg.key) throw new Error('Configure URL e chave anônima nas configurações.');
+  const cfg = (state && state.settings && state.settings.supabase) || {};
+  const url = String(cfg.url || '').trim().replace(/\/+$/, '');
+  const key = String(cfg.key || '').trim();
+  if (!url || !key) throw new Error('Configure a URL do projeto e a chave anônima nas configurações.');
+  if (!/^https:\/\/.+/i.test(url)) throw new Error('A URL do Supabase deve começar com https://');
+  const cfgKey = url + '|' + key;
+  if (sbClientRef && sbClientCfgKey === cfgKey) return sbClientRef;
+  sbResetClient();
   const mod = await import(SUPABASE_CDN);
-  sbClientRef = mod.createClient(cfg.url, cfg.key);
+  sbClientRef = mod.createClient(url, key);
+  sbClientCfgKey = cfgKey;
   return sbClientRef;
 }
 // Verifica se o Supabase Auth está disponível (sessão JWT válida)
@@ -145,7 +200,7 @@ async function sbAuthIsAuthenticated() {
 // Obter perfil do usuário autenticado
 async function sbGetCurrentUser() {
   const sb = await sbGetClient();
-  const { data: { user} } = await sb.auth.getUser();
+  const { data: { user } } = await sb.auth.getUser();
   return user || null;
 }
 async function sbFetchAll(sb) {
@@ -163,65 +218,80 @@ async function sbFetchAll(sb) {
 }
 function sbAssemble(data, prevState) {
   const users = data.me.length ? data.me.map(m => ({ id: m.id, name: m.name, email: m.email || '', color: m.color || '#6161ff', role: m.role || 'member' })) : prevState.users.filter(u => u.id !== 'sys');
+  const workspaces = data.ws.map(w => ({ id: w.id, name: w.name, icon: w.icon || '📁', kind: w.kind || 'student' }));
+  const boards = data.bo.map(b => ({ id: b.id, workspace_id: b.workspace_id, name: b.name, icon: b.icon || '📋', description: b.description || '', template: b.template || null,
+    columns: b.columns || [], groups: b.groups || [], automations: b.automations || [], view: b.view || { tab: 'table', search: '', personFilter: null, statusFilter: null, sort: null, hidden: [], collapsed: {}, kanbanBy: null, dateBy: null, dashStatusCol: null },
+    items: data.it.filter(i => i.board_id === b.id).map(i => ({ id: i.id, group_id: i.group_id, name: i.name, position: i.position, state: i.state || 'active', column_values: i.column_values || {}, created_by: i.created_by, updated_at: i.updated_at })),
+    created_at: b.created_at }));
+  const cur = Object.assign({ workspace: null, board: null }, prevState.current || {});
+  if (!workspaces.some(w => w.id === cur.workspace)) cur.workspace = (workspaces[0] && workspaces[0].id) || null;
+  if (cur.board && !boards.some(b => b.id === cur.board)) cur.board = null;
   return {
-    version: 1,
+    version: prevState.version || 2,
     currentUserId: prevState.currentUserId || 'u1',
     users,
-    workspaces: data.ws.map(w => ({ id: w.id, name: w.name, icon: w.icon || '📁', kind: w.kind || 'student' })),
-    boards: data.bo.map(b => ({ id: b.id, workspace_id: b.workspace_id, name: b.name, icon: b.icon || '📋', description: b.description || '', template: b.template || null,
-      columns: b.columns || [], groups: b.groups || [], automations: b.automations || [], view: b.view || { tab: 'table', search: '', personFilter: null, statusFilter: null, sort: null, hidden: [], collapsed: {}, kanbanBy: null, dateBy: null, dashStatusCol: null },
-      items: data.it.filter(i => i.board_id === b.id).map(i => ({ id: i.id, group_id: i.group_id, name: i.name, position: i.position, state: i.state || 'active', column_values: i.column_values || {}, created_by: i.created_by, updated_at: i.updated_at })),
-      created_at: b.created_at })),
+    workspaces,
+    boards,
     updates: data.up.map(u => ({ id: u.id, board_id: u.board_id, item_id: u.item_id, author_id: u.author_id, body: u.body, created_at: u.created_at })),
-    activity: data.ac.map(a => ({ id: a.id, board_id: a.board_id, item_id: a.item_id, actor_id: a.actor_id, event: a.event, before: a.before, after: a.after, at: a.at })),
+    activity: data.ac.map(a => ({ id: a.id, board_id: a.board_id, item_id: a.item_id, actor_id: a.actor_id, event: a.event, before: a.before, after: a.after, col_id: a.col_id || null, at: a.at })),
     settings: prevState.settings,
-    current: prevState.current,
+    current: cur,
   };
 }
 async function sbPushAll(S) {
   const sb = await sbGetClient();
-  const neq = '00000000-0000-0000-0000-000000000000';
-  await Promise.all(['items', 'updates', 'activity_log', 'boards', 'workspaces', 'members'].map(t => sb.from(t).delete().neq('id', neq)));
+  ensureUuidIds(S);
+  for (const t of ['updates', 'activity_log', 'items', 'boards', 'workspaces', 'members']) {
+    sbCheck(await sb.from(t).delete().not('id', 'is', null), `Limpar ${t}`);
+  }
   const chunk = (arr, n) => { const out = []; for (let i = 0; i < arr.length; i += n) out.push(arr.slice(i, i + n)); return out; };
-  await sb.from('workspaces').insert(S.workspaces.map(w => ({ id: w.id, name: w.name, icon: w.icon, kind: w.kind })));
-  await sb.from('members').upsert(S.users.map(u => ({ id: u.id, name: u.name, email: u.email, color: u.color, role: u.role })));
+  if (S.workspaces.length) sbCheck(await sb.from('workspaces').insert(S.workspaces.map(w => ({ id: w.id, name: w.name, icon: w.icon, kind: w.kind }))), 'Enviar workspaces');
+  if (S.users.length) sbCheck(await sb.from('members').upsert(S.users.map(u => ({ id: u.id, name: u.name, email: u.email, color: u.color, role: u.role }))), 'Enviar members');
   for (const ch of chunk(S.boards.map(b => ({ id: b.id, workspace_id: b.workspace_id, name: b.name, icon: b.icon, description: b.description, template: b.template, columns: b.columns, groups: b.groups, automations: b.automations, view: b.view, created_at: b.created_at || new Date().toISOString() })), 50))
-    await sb.from('boards').insert(ch);
-  const items = S.boards.flatMap(b => b.items.map(i => ({ id: i.id, board_id: b.id, group_id: i.group_id, name: i.name, position: i.position, state: i.state, column_values: i.column_values, created_by: i.created_by || 'u1', updated_at: i.updated_at })));
-  for (const ch of chunk(items, 200)) await sb.from('items').insert(ch);
-  for (const ch of chunk(S.updates.map(u => ({ id: u.id, board_id: u.board_id, item_id: u.item_id, author_id: u.author_id, body: u.body, created_at: u.created_at })), 200)) await sb.from('updates').insert(ch);
-  for (const ch of chunk((S.activity || []).slice(-150).map(a => ({ id: a.id, board_id: a.board_id, item_id: a.item_id, actor_id: a.actor_id, event: a.event, before: a.before, after: a.after, at: a.at })), 200)) await sb.from('activity_log').insert(ch);
+    sbCheck(await sb.from('boards').insert(ch), 'Enviar boards');
+  const items = S.boards.flatMap(b => b.items.map(i => ({ id: i.id, board_id: b.id, group_id: i.group_id, name: i.name, position: i.position, state: i.state, column_values: i.column_values, created_by: i.created_by || 'u1', updated_at: i.updated_at || new Date().toISOString() })));
+  for (const ch of chunk(items, 200)) sbCheck(await sb.from('items').insert(ch), 'Enviar items');
+  for (const ch of chunk(S.updates.map(u => ({ id: u.id, board_id: u.board_id, item_id: u.item_id, author_id: u.author_id, body: u.body, created_at: u.created_at || new Date().toISOString() })), 200))
+    sbCheck(await sb.from('updates').insert(ch), 'Enviar updates');
+  for (const ch of chunk((S.activity || []).slice(-150).map(a => ({ id: a.id, board_id: a.board_id, item_id: a.item_id || null, actor_id: a.actor_id, event: a.event, before: a.before, after: a.after, col_id: a.col_id || null, at: a.at || new Date().toISOString() })), 200))
+    sbCheck(await sb.from('activity_log').insert(ch), 'Enviar activity_log');
 }
 async function sbPersist(type, p) {
   suppressRemoteUntil = Date.now() + 1800;
   try {
     const sb = await sbGetClient();
-    // Se há sessão Auth ativa, usar uid do usuário em vez de anon
-    const authUser = p && p.authUid ? { id: p.authUid } : {};
     switch (type) {
-      case 'ws.create': await sb.from('workspaces').insert({ id: p.ws.id, name: p.ws.name, icon: p.ws.icon, kind: p.ws.kind }); break;
-      case 'board.create': { await sb.from('boards').insert({ id: p.board.id, workspace_id: p.board.workspace_id, name: p.board.name, icon: p.board.icon, description: p.board.description, template: p.board.template, columns: p.board.columns, groups: p.board.groups, automations: p.board.automations, view: p.board.view, created_at: p.board.created_at || new Date().toISOString() }); if ((p.items || []).length) { const ch = []; p.items.forEach(i => ch.push({ id: i.id, board_id: p.board.id, group_id: i.group_id, name: i.name, position: i.position, state: i.state, column_values: i.column_values, created_by: i.created_by || 'u1', updated_at: i.updated_at })); for (let x = 0; x < ch.length; x += 200) await sb.from('items').insert(ch.slice(x, x + 200)); } break; }
-      case 'board.rename': await sb.from('boards').update(p.patch).eq('id', p.id); break;
-      case 'board.set_view': await sb.from('boards').update({ view: findBoard(p.id).view }).eq('id', p.id); break;
-      case 'board.delete': await sb.from('boards').delete().eq('id', p.id); break;
-      case 'col.add': case 'col.update': case 'col.delete': await sb.from('boards').update({ columns: findBoard(p.boardId).columns }).eq('id', p.boardId); break;
-      case 'group.add': case 'group.update': await sb.from('boards').update({ groups: findBoard(p.boardId).groups }).eq('id', p.boardId); break;
-      case 'group.delete': { await sb.from('boards').update({ groups: findBoard(p.boardId).groups }).eq('id', p.boardId); if (p.moveToGroupId) await sb.from('items').update({ group_id: p.moveToGroupId }).eq('group_id', p.groupId); break; }
-      case 'item.add': await sb.from('items').insert({ id: p.item.id, board_id: p.boardId, group_id: p.item.group_id, name: p.item.name, position: p.item.position, state: p.item.state, column_values: p.item.column_values, created_by: (p.item.created_by || 'u1'), updated_at: p.item.updated_at }); break;
-      case 'item.rename': await sb.from('items').update({ name: p.name, updated_at: new Date().toISOString() }).eq('id', p.itemId); break;
-      case 'item.cell': { const it = findItem(p.boardId, p.itemId); await sb.from('items').update({ column_values: it.column_values, updated_at: it.updated_at }).eq('id', p.itemId); break; }
-      case 'item.move': await sb.from('items').update({ group_id: p.groupId, position: p.position }).eq('id', p.itemId); break;
-      case 'item.duplicate': await sb.from('items').insert({ id: p.newItem.id, board_id: p.boardId, group_id: p.newItem.group_id, name: p.newItem.name, position: p.newItem.position, state: p.newItem.state, column_values: p.newItem.column_values, created_by: p.newItem.created_by, updated_at: p.newItem.updated_at }); break;
-      case 'item.archive': await sb.from('items').update({ state: 'archived' }).eq('id', p.itemId); break;
-      case 'item.restore': await sb.from('items').update({ state: 'active' }).eq('id', p.itemId); break;
-      case 'item.delete': await sb.from('items').delete().eq('id', p.itemId); break;
-      case 'update.add': await sb.from('updates').insert({ id: p.upd.id, board_id: p.upd.board_id, item_id: p.upd.item_id, author_id: p.upd.author_id, body: p.upd.body, created_at: p.upd.created_at }); break;
-      case 'auto.add': case 'auto.update': case 'auto.delete': await sb.from('boards').update({ automations: findBoard(p.boardId).automations }).eq('id', p.boardId); break;
-      case 'member.add': await sb.from('members').upsert({ id: p.user.id, name: p.user.name, email: p.user.email, color: p.user.color, role: p.user.role }); break;
-      case 'member.update': await sb.from('members').upsert({ id: p.id, name: userOf(p.id).name, email: userOf(p.id).email, color: userOf(p.id).color, role: userOf(p.id).role }); break;
+      case 'ws.create': sbCheck(await sb.from('workspaces').insert({ id: p.ws.id, name: p.ws.name, icon: p.ws.icon, kind: p.ws.kind })); break;
+      case 'board.create': {
+        sbCheck(await sb.from('boards').insert({ id: p.board.id, workspace_id: p.board.workspace_id, name: p.board.name, icon: p.board.icon, description: p.board.description, template: p.board.template, columns: p.board.columns, groups: p.board.groups, automations: p.board.automations, view: p.board.view, created_at: p.board.created_at || new Date().toISOString() }));
+        if ((p.items || []).length) {
+          const ch = p.items.map(i => ({ id: i.id, board_id: p.board.id, group_id: i.group_id, name: i.name, position: i.position, state: i.state, column_values: i.column_values, created_by: i.created_by || 'u1', updated_at: i.updated_at || new Date().toISOString() }));
+          for (let x = 0; x < ch.length; x += 200) sbCheck(await sb.from('items').insert(ch.slice(x, x + 200)));
+        }
+        break;
+      }
+      case 'board.rename': sbCheck(await sb.from('boards').update(p.patch).eq('id', p.id)); break;
+      case 'board.set_view': sbCheck(await sb.from('boards').update({ view: findBoard(p.id).view }).eq('id', p.id)); break;
+      case 'board.delete': sbCheck(await sb.from('boards').delete().eq('id', p.id)); break;
+      case 'col.add': case 'col.update': case 'col.delete': sbCheck(await sb.from('boards').update({ columns: findBoard(p.boardId).columns }).eq('id', p.boardId)); break;
+      case 'group.add': case 'group.update': sbCheck(await sb.from('boards').update({ groups: findBoard(p.boardId).groups }).eq('id', p.boardId)); break;
+      case 'group.delete': { sbCheck(await sb.from('boards').update({ groups: findBoard(p.boardId).groups }).eq('id', p.boardId)); if (p.moveToGroupId) sbCheck(await sb.from('items').update({ group_id: p.moveToGroupId }).eq('group_id', p.groupId)); break; }
+      case 'item.add': sbCheck(await sb.from('items').insert({ id: p.item.id, board_id: p.boardId, group_id: p.item.group_id, name: p.item.name, position: p.item.position, state: p.item.state, column_values: p.item.column_values, created_by: (p.item.created_by || 'u1'), updated_at: p.item.updated_at || new Date().toISOString() })); break;
+      case 'item.rename': sbCheck(await sb.from('items').update({ name: p.name, updated_at: new Date().toISOString() }).eq('id', p.itemId)); break;
+      case 'item.cell': { const it = findItem(p.boardId, p.itemId); if (it) sbCheck(await sb.from('items').update({ column_values: it.column_values, updated_at: it.updated_at || new Date().toISOString() }).eq('id', p.itemId)); break; }
+      case 'item.move': sbCheck(await sb.from('items').update({ group_id: p.groupId, position: p.position }).eq('id', p.itemId)); break;
+      case 'item.duplicate': sbCheck(await sb.from('items').insert({ id: p.newItem.id, board_id: p.boardId, group_id: p.newItem.group_id, name: p.newItem.name, position: p.newItem.position, state: p.newItem.state, column_values: p.newItem.column_values, created_by: p.newItem.created_by || 'u1', updated_at: p.newItem.updated_at || new Date().toISOString() })); break;
+      case 'item.archive': sbCheck(await sb.from('items').update({ state: 'archived' }).eq('id', p.itemId)); break;
+      case 'item.restore': sbCheck(await sb.from('items').update({ state: 'active' }).eq('id', p.itemId)); break;
+      case 'item.delete': sbCheck(await sb.from('items').delete().eq('id', p.itemId)); break;
+      case 'update.add': sbCheck(await sb.from('updates').insert({ id: p.upd.id, board_id: p.upd.board_id, item_id: p.upd.item_id, author_id: p.upd.author_id, body: p.upd.body, created_at: p.upd.created_at || new Date().toISOString() })); break;
+      case 'auto.add': case 'auto.update': case 'auto.delete': sbCheck(await sb.from('boards').update({ automations: findBoard(p.boardId).automations }).eq('id', p.boardId)); break;
+      case 'member.add': sbCheck(await sb.from('members').upsert({ id: p.user.id, name: p.user.name, email: p.user.email, color: p.user.color, role: p.user.role })); break;
+      case 'member.update': { const u = userOf(p.id); if (u) sbCheck(await sb.from('members').upsert({ id: p.id, name: u.name, email: u.email, color: u.color, role: u.role })); break; }
       case 'import.state': await sbPushAll(state); break;
     }
   } catch (e) {
+    console.error('CampusFlow Supabase persist error:', e);
     toast('Falha ao salvar no Supabase: ' + esc(e.message || e), 'err');
   }
 }
@@ -239,6 +309,7 @@ const scheduleRemoteReload = debounce(async () => {
   try {
     const sb = sbClientRef; if (!sb) return;
     const data = await sbFetchAll(sb);
+    if (!data.ws.length) return;
     const prev = state;
     state = sbAssemble(data, prev);
     renderAll();
@@ -247,11 +318,22 @@ const scheduleRemoteReload = debounce(async () => {
 
 /* ---------- Conectar / desconectar ---------- */
 async function connectSupabase(url, key) {
-  state.settings.supabase = { url: url.replace(/\/+$/, ''), key, connected: false };
+  const cleanUrl = String(url || '').trim().replace(/\/+$/, '');
+  const cleanKey = String(key || '').trim();
+  sbLastError = '';
+  sbResetClient();
+  state.settings.supabase = { url: cleanUrl, key: cleanKey, connected: false };
   try {
     const sb = await sbGetClient();
     const probe = await sb.from('workspaces').select('id').limit(1);
-    if (probe.error) throw new Error('Tabelas não encontradas. Rode o esquema SQL no editor do Supabase.');
+    if (probe.error) {
+      const msg = probe.error.message || '';
+      const code = probe.error.code || '';
+      if (code === 'PGRST205' || code === '42P01' || /relation|does not exist|Could not find the table/i.test(msg)) {
+        throw new Error('Tabelas não encontradas no Supabase. Execute o arquivo campusflow_supabase.sql no SQL Editor.');
+      }
+      throw new Error(msg || 'Falha ao consultar o Supabase.');
+    }
     const data = await sbFetchAll(sb);
     if (data.ws.length === 0) {
       await sbPushAll(state);
@@ -265,20 +347,27 @@ async function connectSupabase(url, key) {
     saveLocal();
     sbSubscribe();
     renderAll();
+    if (typeof renderSettings === 'function' && document.getElementById('settingsBody')) renderSettings();
   } catch (e) {
+    console.error('CampusFlow Supabase connect error:', e);
+    sbResetClient();
+    sbLastError = e && e.message ? e.message : String(e);
     state.settings.supabase.connected = false;
     adapterMode = 'local';
     saveLocal();
-    toast('Não foi possível conectar: ' + esc(e.message || e), 'err');
+    toast('Não foi possível conectar: ' + esc(sbLastError), 'err');
     renderAll();
+    if (typeof renderSettings === 'function' && document.getElementById('settingsBody')) renderSettings();
   }
 }
 function disconnectSupabase() {
-  if (sbChannel) { try { sbChannel.unsubscribe(); } catch (e) {} sbChannel = null; }
+  sbResetClient();
+  sbLastError = '';
   state.settings.supabase.connected = false;
   adapterMode = 'local';
   saveLocal();
   renderAll();
+  if (typeof renderSettings === 'function' && document.getElementById('settingsBody')) renderSettings();
   toast('Modo local reativado', 'ok');
 }
 
@@ -286,18 +375,22 @@ function disconnectSupabase() {
 function bootState() {
   const saved = loadLocalRaw();
   state = saved || buildSeed();
+  ensureUuidIds(state);
 }
 function loadLocalRaw() { try { const raw = localStorage.getItem(LS_KEY); return raw ? JSON.parse(raw) : null; } catch (e) { return null; } }
 /* Migração v2: garante a coluna "Código" em estados criados antes da v2
    (colunas em b-trab/b-tcc com exemplos + quadro "Entrega de Código"). */
 function migrateV2() {
-  let changed = applyCodeSamples(state.boards);
+  let changed = ensureUuidIds(state);
+  if (applyCodeSamples(state.boards)) changed = true;
   if ((state.version || 1) < 2) { state.version = 2; changed = true; }
   if (!state.boards.some(b => b.template === 'tpl-codigo')) {
     const T = n => addDaysStr(todayStr(), n);
     const parts = TEMPLATES.find(t => t.id === 'tpl-codigo').build(T);
-    state.boards.push({ id: 'b-codigo', workspace_id: 'w-student', name: 'Entrega de Código', icon: '💻', description: 'Submissões das aulas práticas — Ciência da Computação', template: 'tpl-codigo',
-      columns: parts.columns, groups: parts.groups, automations: parts.automations || [], items: parts.items,
+    const stuWs = (state.workspaces.find(w => w.kind === 'student') || state.workspaces[0] || {}).id;
+    state.boards.push({ id: toUuid('b-codigo'), workspace_id: stuWs, name: 'Entrega de Código', icon: '💻', description: 'Submissões das aulas práticas — Ciência da Computação', template: 'tpl-codigo',
+      columns: parts.columns, groups: parts.groups.map(g => Object.assign({}, g, { id: toUuid(g.id) })), automations: parts.automations || [],
+      items: parts.items.map(it => Object.assign({}, it, { id: toUuid(it.id), group_id: toUuid(it.group_id) })),
       view: { tab: 'table', search: '', personFilter: null, statusFilter: null, sort: null, hidden: [], collapsed: {}, kanbanBy: null, dateBy: null, dashStatusCol: null }, created_at: new Date().toISOString() });
     changed = true;
   }
@@ -311,13 +404,22 @@ async function initApp() {
     try {
       const sb = await sbGetClient();
       const data = await sbFetchAll(sb);
-      state = sbAssemble(data, state);
+      if (data.ws.length > 0) {
+        state = sbAssemble(data, state);
+      } else {
+        await sbPushAll(state);
+      }
       adapterMode = 'supabase';
       sbSubscribe();
-    } catch (e) { adapterMode = 'local'; }
+    } catch (e) {
+      console.warn('CampusFlow Supabase init fallback to local:', e);
+      adapterMode = 'local';
+    }
   }
   migrateV2();
-  if (!state.current) state.current = { workspace: state.workspaces[0].id, board: null };
+  if (!state.current || !state.workspaces.some(w => w.id === state.current.workspace)) {
+    state.current = { workspace: (state.workspaces[0] && state.workspaces[0].id) || null, board: null };
+  }
   renderAll();
 }
 </script>
