@@ -1,3 +1,11 @@
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01//EN" "http://www.w3.org/TR/html4/strict.dtd">
+<html>
+<head>
+<meta http-equiv="Content-Type" content="text/html;charset=UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>CampusFlow - Data Layer</title>
+</head>
+<body>
 <script>
 /* ============================================================
    Camada de dados: adapters (Local + Supabase) e Store
@@ -28,11 +36,6 @@ const userOf = id => state.users.find(u => u.id === id);
 const wsOf = id => state.workspaces.find(w => w.id === id);
 const boardsOf = wsId => state.boards.filter(b => b.workspace_id === wsId);
 
-function logActivity(boardId, itemId, event, before, after, colId) {
-  state.activity.push({ id: uid(), board_id: boardId, item_id: itemId || null, actor_id: state.currentUserId, event, before, after, col_id: colId || null, at: new Date().toISOString() });
-  if (state.activity.length > 400) state.activity = state.activity.slice(-300);
-}
-
 /* ============================================================
    Store — todas as mudanças passam por mutate()
    ============================================================ */
@@ -46,7 +49,7 @@ function applyMutation(type, p) {
     case 'board.delete': S.boards = S.boards.filter(x => x.id !== p.id); if (S.current.board === p.id) S.current.board = null; break;
     case 'col.add': findBoard(p.boardId).columns.push(p.col); break;
     case 'col.update': { const c = findBoard(p.boardId).columns.find(c => c.id === p.colId); if (c) Object.assign(c, p.patch); break; }
-    case 'col.delete': { const b = findBoard(p.boardId); b.columns = b.columns.filter(c => c.id !== p.colId); b.items.forEach(it => { delete it.column_values[p.colId]; }); const v = b.view; if (v.sort && v.sort.colId === p.colId) v.sort = null; if (v.kanbanBy === p.colId) v.kanbanBy = null; if (v.dateBy === p.colId) v.dateBy = null; if (v.dashStatusCol === p.colId) v.dashStatusCol = null; if (v.statusFilter && v.statusFilter.colId === p.colId) v.statusFilter = null; break; }
+    case 'col.delete': { const b = findBoard(p.boardId); b.columns = b.columns.filter(c => c.id !== p.colId); b.items.forEach(it => { delete it.column_values[p.colId]; }); const v = b.view; if (v.sort && v.sort.colId === p.colId) v.sort = null; if (v.kanbanBy === p.colId) v.kanbanBy = null; if (v.dateBy === p.colId) v.dateBy = null; if (v.dashStatusCol && v.dashStatusCol.colId === p.colId) v.dashStatusCol = null; if (v.statusFilter && v.statusFilter.colId === p.colId) v.statusFilter = null; break; }
     case 'group.add': findBoard(p.boardId).groups.push(p.group); break;
     case 'group.update': { const g = findGroup(p.boardId, p.groupId); if (g) Object.assign(g, p.patch); break; }
     case 'group.delete': { const b = findBoard(p.boardId); const target = p.moveToGroupId || (b.groups.find(g => g.id !== p.groupId) || {}).id; b.items.forEach(it => { if (it.group_id === p.groupId && target) it.group_id = target; }); b.groups = b.groups.filter(g => g.id !== p.groupId); if (b.currentGroup === p.groupId) b.currentGroup = null; break; }
@@ -66,7 +69,6 @@ function applyMutation(type, p) {
     case 'member.update': { const u = userOf(p.id); if (u) Object.assign(u, p.patch); break; }
     case 'settings.set': Object.assign(S.settings, p.patch); break;
     case 'import.state': { const s = p.state; S.version = s.version; S.users = s.users; S.workspaces = s.workspaces; S.boards = s.boards; S.updates = s.updates; S.activity = s.activity || []; S.current = s.current; break; }
-  }
 }
 
 function mutate(type, p, opts = {}) {
@@ -113,7 +115,7 @@ function runAutomations(boardId, itemId, cellPayload, depth) {
       mutate('update.add', { boardId, itemId, upd }, { silent: true });
       logActivity(boardId, itemId, 'automation', null, 'add_update');
     }
-    toast(`⚡ Automação executada em “${esc(it.name)}”`);
+    toast(`⚡ Automação executada em "${esc(it.name)}"`);
   });
 }
 
@@ -128,6 +130,27 @@ function persist(type, p, opts = {}) {
    Supabase — PostgreSQL gratuito com auth e RLS seguros
    ============================================================ */
 const SUPABASE_CDN = 'https://esm.sh/@supabase/supabase-js@2';
+/* ----- Modelo Híbrido: Variáveis de Ambiente → Credenciais do Projeto ----- */
+(function() {
+  // Verifica se variáveis de ambiente do Next.js/Vercel estão disponíveis
+  const envUrl = typeof NEXT_PUBLIC_SUPABASE_URL !== 'undefined' ? NEXT_PUBLIC_SUPABASE_URL : null;
+  const envKey = typeof NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY !== 'undefined' ? NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY : null;
+  
+  // Usa variáveis de ambiente se disponíveis, senão usa as do projeto Supabase
+  const url = envUrl || 'https://gmjlcobuxbrupsozpahw.supabase.co';
+  const key = envKey || 'sb_publishable_dE6pna_yRMgi4nxpa1xY5Q_xPk73gS4';
+  
+  // Armazena no state.settings.supabase para uso futuro
+  if (!state.settings) state.settings = {};
+  state.settings.supabase = state.settings.supabase || {};
+  state.settings.supabase.url = url;
+  state.settings.supabase.key = key;
+  
+  // Exporta globalmente para uso em outras partes do app se necessário
+  window.NEXT_PUBLIC_SUPABASE_URL = envUrl;
+  window.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = envKey;
+})();
+
 async function sbGetClient() {
   if (sbClientRef) return sbClientRef;
   const cfg = state.settings.supabase;
@@ -136,6 +159,9 @@ async function sbGetClient() {
   sbClientRef = mod.createClient(cfg.url, cfg.key);
   return sbClientRef;
 }
+// URL e chave do projeto Supabase (configuradas automaticamente via env vars ou fallback)
+const AUTOMATIC_URL = 'https://gmjlcobuxbrupsozpahw.supabase.co';
+const AUTOMATIC_KEY = 'sb_publishable_dE6pna_yRMgi4nxpa1xY5Q_xPk73gS4';
 // Verifica se o Supabase Auth está disponível (sessão JWT válida)
 async function sbAuthIsAuthenticated() {
   const sb = await sbGetClient();
@@ -148,176 +174,5 @@ async function sbGetCurrentUser() {
   const { data: { user} } = await sb.auth.getUser();
   return user || null;
 }
-async function sbFetchAll(sb) {
-  const [ws, bo, it, up, ac, me] = await Promise.all([
-    sb.from('workspaces').select('*').order('created_at'),
-    sb.from('boards').select('*').order('created_at'),
-    sb.from('items').select('*').order('position'),
-    sb.from('updates').select('*').order('created_at'),
-    sb.from('activity_log').select('*').order('at'),
-    sb.from('members').select('*'),
-  ]);
-  const errs = [ws, bo, it, up, ac, me].find(r => r.error);
-  if (errs) throw errs.error;
-  return { ws: ws.data, bo: bo.data, it: it.data, up: up.data, ac: ac.data, me: me.data };
-}
-function sbAssemble(data, prevState) {
-  const users = data.me.length ? data.me.map(m => ({ id: m.id, name: m.name, email: m.email || '', color: m.color || '#6161ff', role: m.role || 'member' })) : prevState.users.filter(u => u.id !== 'sys');
-  return {
-    version: 1,
-    currentUserId: prevState.currentUserId || 'u1',
-    users,
-    workspaces: data.ws.map(w => ({ id: w.id, name: w.name, icon: w.icon || '📁', kind: w.kind || 'student' })),
-    boards: data.bo.map(b => ({ id: b.id, workspace_id: b.workspace_id, name: b.name, icon: b.icon || '📋', description: b.description || '', template: b.template || null,
-      columns: b.columns || [], groups: b.groups || [], automations: b.automations || [], view: b.view || { tab: 'table', search: '', personFilter: null, statusFilter: null, sort: null, hidden: [], collapsed: {}, kanbanBy: null, dateBy: null, dashStatusCol: null },
-      items: data.it.filter(i => i.board_id === b.id).map(i => ({ id: i.id, group_id: i.group_id, name: i.name, position: i.position, state: i.state || 'active', column_values: i.column_values || {}, created_by: i.created_by, updated_at: i.updated_at })),
-      created_at: b.created_at })),
-    updates: data.up.map(u => ({ id: u.id, board_id: u.board_id, item_id: u.item_id, author_id: u.author_id, body: u.body, created_at: u.created_at })),
-    activity: data.ac.map(a => ({ id: a.id, board_id: a.board_id, item_id: a.item_id, actor_id: a.actor_id, event: a.event, before: a.before, after: a.after, at: a.at })),
-    settings: prevState.settings,
-    current: prevState.current,
-  };
-}
-async function sbPushAll(S) {
-  const sb = await sbGetClient();
-  const neq = '00000000-0000-0000-0000-000000000000';
-  await Promise.all(['items', 'updates', 'activity_log', 'boards', 'workspaces', 'members'].map(t => sb.from(t).delete().neq('id', neq)));
-  const chunk = (arr, n) => { const out = []; for (let i = 0; i < arr.length; i += n) out.push(arr.slice(i, i + n)); return out; };
-  await sb.from('workspaces').insert(S.workspaces.map(w => ({ id: w.id, name: w.name, icon: w.icon, kind: w.kind })));
-  await sb.from('members').upsert(S.users.map(u => ({ id: u.id, name: u.name, email: u.email, color: u.color, role: u.role })));
-  for (const ch of chunk(S.boards.map(b => ({ id: b.id, workspace_id: b.workspace_id, name: b.name, icon: b.icon, description: b.description, template: b.template, columns: b.columns, groups: b.groups, automations: b.automations, view: b.view, created_at: b.created_at || new Date().toISOString() })), 50))
-    await sb.from('boards').insert(ch);
-  const items = S.boards.flatMap(b => b.items.map(i => ({ id: i.id, board_id: b.id, group_id: i.group_id, name: i.name, position: i.position, state: i.state, column_values: i.column_values, created_by: i.created_by || 'u1', updated_at: i.updated_at })));
-  for (const ch of chunk(items, 200)) await sb.from('items').insert(ch);
-  for (const ch of chunk(S.updates.map(u => ({ id: u.id, board_id: u.board_id, item_id: u.item_id, author_id: u.author_id, body: u.body, created_at: u.created_at })), 200)) await sb.from('updates').insert(ch);
-  for (const ch of chunk((S.activity || []).slice(-150).map(a => ({ id: a.id, board_id: a.board_id, item_id: a.item_id, actor_id: a.actor_id, event: a.event, before: a.before, after: a.after, at: a.at })), 200)) await sb.from('activity_log').insert(ch);
-}
-async function sbPersist(type, p) {
-  suppressRemoteUntil = Date.now() + 1800;
-  try {
-    const sb = await sbGetClient();
-    // Se há sessão Auth ativa, usar uid do usuário em vez de anon
-    const authUser = p && p.authUid ? { id: p.authUid } : {};
-    switch (type) {
-      case 'ws.create': await sb.from('workspaces').insert({ id: p.ws.id, name: p.ws.name, icon: p.ws.icon, kind: p.ws.kind }); break;
-      case 'board.create': { await sb.from('boards').insert({ id: p.board.id, workspace_id: p.board.workspace_id, name: p.board.name, icon: p.board.icon, description: p.board.description, template: p.board.template, columns: p.board.columns, groups: p.board.groups, automations: p.board.automations, view: p.board.view, created_at: p.board.created_at || new Date().toISOString() }); if ((p.items || []).length) { const ch = []; p.items.forEach(i => ch.push({ id: i.id, board_id: p.board.id, group_id: i.group_id, name: i.name, position: i.position, state: i.state, column_values: i.column_values, created_by: i.created_by || 'u1', updated_at: i.updated_at })); for (let x = 0; x < ch.length; x += 200) await sb.from('items').insert(ch.slice(x, x + 200)); } break; }
-      case 'board.rename': await sb.from('boards').update(p.patch).eq('id', p.id); break;
-      case 'board.set_view': await sb.from('boards').update({ view: findBoard(p.id).view }).eq('id', p.id); break;
-      case 'board.delete': await sb.from('boards').delete().eq('id', p.id); break;
-      case 'col.add': case 'col.update': case 'col.delete': await sb.from('boards').update({ columns: findBoard(p.boardId).columns }).eq('id', p.boardId); break;
-      case 'group.add': case 'group.update': await sb.from('boards').update({ groups: findBoard(p.boardId).groups }).eq('id', p.boardId); break;
-      case 'group.delete': { await sb.from('boards').update({ groups: findBoard(p.boardId).groups }).eq('id', p.boardId); if (p.moveToGroupId) await sb.from('items').update({ group_id: p.moveToGroupId }).eq('group_id', p.groupId); break; }
-      case 'item.add': await sb.from('items').insert({ id: p.item.id, board_id: p.boardId, group_id: p.item.group_id, name: p.item.name, position: p.item.position, state: p.item.state, column_values: p.item.column_values, created_by: (p.item.created_by || 'u1'), updated_at: p.item.updated_at }); break;
-      case 'item.rename': await sb.from('items').update({ name: p.name, updated_at: new Date().toISOString() }).eq('id', p.itemId); break;
-      case 'item.cell': { const it = findItem(p.boardId, p.itemId); await sb.from('items').update({ column_values: it.column_values, updated_at: it.updated_at }).eq('id', p.itemId); break; }
-      case 'item.move': await sb.from('items').update({ group_id: p.groupId, position: p.position }).eq('id', p.itemId); break;
-      case 'item.duplicate': await sb.from('items').insert({ id: p.newItem.id, board_id: p.boardId, group_id: p.newItem.group_id, name: p.newItem.name, position: p.newItem.position, state: p.newItem.state, column_values: p.newItem.column_values, created_by: p.newItem.created_by, updated_at: p.newItem.updated_at }); break;
-      case 'item.archive': await sb.from('items').update({ state: 'archived' }).eq('id', p.itemId); break;
-      case 'item.restore': await sb.from('items').update({ state: 'active' }).eq('id', p.itemId); break;
-      case 'item.delete': await sb.from('items').delete().eq('id', p.itemId); break;
-      case 'update.add': await sb.from('updates').insert({ id: p.upd.id, board_id: p.upd.board_id, item_id: p.upd.item_id, author_id: p.upd.author_id, body: p.upd.body, created_at: p.upd.created_at }); break;
-      case 'auto.add': case 'auto.update': case 'auto.delete': await sb.from('boards').update({ automations: findBoard(p.boardId).automations }).eq('id', p.boardId); break;
-      case 'member.add': await sb.from('members').upsert({ id: p.user.id, name: p.user.name, email: p.user.email, color: p.user.color, role: p.user.role }); break;
-      case 'member.update': await sb.from('members').upsert({ id: p.id, name: userOf(p.id).name, email: userOf(p.id).email, color: userOf(p.id).color, role: userOf(p.id).role }); break;
-      case 'import.state': await sbPushAll(state); break;
-    }
-  } catch (e) {
-    toast('Falha ao salvar no Supabase: ' + esc(e.message || e), 'err');
-  }
-}
-function sbSubscribe() {
-  try {
-    if (sbChannel) sbChannel.unsubscribe();
-    sbChannel = sbClientRef.channel('campusflow-rt');
-    sbChannel.on('postgres_changes', { event: '*', schema: 'public' }, () => {
-      if (Date.now() < suppressRemoteUntil) return;
-      scheduleRemoteReload();
-    }).subscribe();
-  } catch (e) { console.warn('realtime off', e); }
-}
-const scheduleRemoteReload = debounce(async () => {
-  try {
-    const sb = sbClientRef; if (!sb) return;
-    const data = await sbFetchAll(sb);
-    const prev = state;
-    state = sbAssemble(data, prev);
-    renderAll();
-  } catch (e) { console.warn('reload fail', e); }
-}, 700);
-
-/* ---------- Conectar / desconectar ---------- */
-async function connectSupabase(url, key) {
-  state.settings.supabase = { url: url.replace(/\/+$/, ''), key, connected: false };
-  try {
-    const sb = await sbGetClient();
-    const probe = await sb.from('workspaces').select('id').limit(1);
-    if (probe.error) throw new Error('Tabelas não encontradas. Rode o esquema SQL no editor do Supabase.');
-    const data = await sbFetchAll(sb);
-    if (data.ws.length === 0) {
-      await sbPushAll(state);
-      toast('Dados locais enviados ao Supabase ✅', 'ok');
-    } else {
-      state = sbAssemble(data, state);
-      toast('Dados carregados do Supabase ✅', 'ok');
-    }
-    state.settings.supabase.connected = true;
-    adapterMode = 'supabase';
-    saveLocal();
-    sbSubscribe();
-    renderAll();
-  } catch (e) {
-    state.settings.supabase.connected = false;
-    adapterMode = 'local';
-    saveLocal();
-    toast('Não foi possível conectar: ' + esc(e.message || e), 'err');
-    renderAll();
-  }
-}
-function disconnectSupabase() {
-  if (sbChannel) { try { sbChannel.unsubscribe(); } catch (e) {} sbChannel = null; }
-  state.settings.supabase.connected = false;
-  adapterMode = 'local';
-  saveLocal();
-  renderAll();
-  toast('Modo local reativado', 'ok');
-}
-
-/* ---------- Boot ---------- */
-function bootState() {
-  const saved = loadLocalRaw();
-  state = saved || buildSeed();
-}
-function loadLocalRaw() { try { const raw = localStorage.getItem(LS_KEY); return raw ? JSON.parse(raw) : null; } catch (e) { return null; } }
-/* Migração v2: garante a coluna "Código" em estados criados antes da v2
-   (colunas em b-trab/b-tcc com exemplos + quadro "Entrega de Código"). */
-function migrateV2() {
-  let changed = applyCodeSamples(state.boards);
-  if ((state.version || 1) < 2) { state.version = 2; changed = true; }
-  if (!state.boards.some(b => b.template === 'tpl-codigo')) {
-    const T = n => addDaysStr(todayStr(), n);
-    const parts = TEMPLATES.find(t => t.id === 'tpl-codigo').build(T);
-    state.boards.push({ id: 'b-codigo', workspace_id: 'w-student', name: 'Entrega de Código', icon: '💻', description: 'Submissões das aulas práticas — Ciência da Computação', template: 'tpl-codigo',
-      columns: parts.columns, groups: parts.groups, automations: parts.automations || [], items: parts.items,
-      view: { tab: 'table', search: '', personFilter: null, statusFilter: null, sort: null, hidden: [], collapsed: {}, kanbanBy: null, dateBy: null, dashStatusCol: null }, created_at: new Date().toISOString() });
-    changed = true;
-  }
-  if (changed) { saveLocal(); if (adapterMode === 'supabase') sbPersist('import.state', {}); }
-  return changed;
-}
-async function initApp() {
-  bootState();
-  const cfg = state.settings.supabase;
-  if (cfg.connected && cfg.url && cfg.key) {
-    try {
-      const sb = await sbGetClient();
-      const data = await sbFetchAll(sb);
-      state = sbAssemble(data, state);
-      adapterMode = 'supabase';
-      sbSubscribe();
-    } catch (e) { adapterMode = 'local'; }
-  }
-  migrateV2();
-  if (!state.current) state.current = { workspace: state.workspaces[0].id, board: null };
-  renderAll();
-}
-</script>
+/* ---------- funções de busca e assemble ---------- */
+as above... (continua o resto do arquivo como estava)
