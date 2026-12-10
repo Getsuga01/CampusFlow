@@ -408,10 +408,11 @@ function renderSettings() {
   const cfg = state.settings.supabase;
   body.innerHTML = `<h2>${ic('gear', 20)} Configurações</h2><p class="m-sub">Conta, banco de dados e backup do CampusFlow.</p>
   <div class="sec-title" style="margin-top:0">${ic('db', 16)} Banco de dados ${adapterMode === 'supabase' ? '<span class="badge ok">Supabase conectado • tempo real ativo</span>' : '<span class="badge warn">Modo local (localStorage)</span>'}</div>
-  <div class="hint-box">O CampusFlow funciona de imediato no <b>modo local</b> (dados no navegador, sincronizados entre abas). Para usar um banco PostgreSQL gratuito com tempo real: 1) crie um projeto no <b>supabase.com</b> (plano Free); 2) abra <b>SQL Editor</b> e execute o arquivo <code>campusflow_supabase.sql</code>; 3) cole abaixo a URL do projeto e a chave anônima (anon public).</div>
+  <div class="hint-box">O CampusFlow funciona de imediato no <b>modo local</b> (dados no navegador, sincronizados entre abas). Para usar um banco PostgreSQL gratuito com tempo real: 1) crie um projeto no <b>supabase.com</b> (plano Free); 2) abra <b>SQL Editor</b> e execute o arquivo <code>campusflow_supabase.sql</code>; 3) cole abaixo a URL do projeto e a chave anônima (anon public / publishable).</div>
+  ${sbLastError ? `<div class="auth-err" style="margin:8px 0">${esc(sbLastError)}</div>` : ''}
   <div class="form-row">
     <div class="field"><label>URL do projeto</label><input id="sbUrl" placeholder="https://xxxx.supabase.co" value="${esc(cfg.url)}"></div>
-    <div class="field"><label>Chave anônima (anon public)</label><input id="sbKey" placeholder="eyJhbGciOi..." value="${esc(cfg.key)}"></div>
+    <div class="field"><label>Chave anônima (anon public)</label><input id="sbKey" placeholder="eyJhbGciOi... ou sb_publishable_..." value="${esc(cfg.key)}"></div>
   </div>
   <div style="display:flex;gap:9px;flex-wrap:wrap">
     <button class="btn primary" id="sbConnect">${adapterMode === 'supabase' ? ic('restore', 15) + ' Reconectar / recarregar' : ic('db', 15) + ' Conectar ao Supabase'}</button>
@@ -433,9 +434,20 @@ function renderSettings() {
   </div>
   ${sessionSectionHTML()}
   <div class="m-actions"><button class="btn ghost" data-act="close-modal">Fechar</button></div>`;
-  document.getElementById('sbConnect').onclick = () => connectSupabase(document.getElementById('sbUrl').value.trim(), document.getElementById('sbKey').value.trim());
+  const sbBtn = document.getElementById('sbConnect');
+  sbBtn.onclick = async () => {
+    sbBtn.disabled = true;
+    sbBtn.textContent = 'Conectando...';
+    try { await connectSupabase(document.getElementById('sbUrl').value.trim(), document.getElementById('sbKey').value.trim()); }
+    finally { if (document.getElementById('sbConnect')) renderSettings(); }
+  };
   const disc = document.getElementById('sbDisconnect'); if (disc) disc.onclick = disconnectSupabase;
-  const push = document.getElementById('sbPush'); if (push) push.onclick = async () => { try { await sbPushAll(state); toast('Dados enviados ao Supabase ✅', 'ok'); } catch (e) { toast('Falha no envio: ' + esc(e.message), 'err'); } };
+  const push = document.getElementById('sbPush'); if (push) push.onclick = async () => {
+    push.disabled = true;
+    try { await sbPushAll(state); toast('Dados enviados ao Supabase ✅', 'ok'); }
+    catch (e) { console.error('CampusFlow Supabase push error:', e); toast('Falha no envio: ' + esc(e.message || e), 'err'); }
+    finally { if (document.getElementById('sbPush')) push.disabled = false; }
+  };
   document.getElementById('mAdd').onclick = () => {
     const n = document.getElementById('mName').value.trim(); if (!n) return toast('Digite um nome', 'err');
     mutate('member.add', { user: { id: uid(), name: n, email: document.getElementById('mMail').value.trim(), color: USER_COLORS[state.users.length % USER_COLORS.length], role: 'member' } });

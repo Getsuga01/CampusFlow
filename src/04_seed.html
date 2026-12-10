@@ -28,14 +28,14 @@ function applyCodeSamples(boards) {
     const it = b.items.find(i => i.name.includes(itemName));
     if (c && it) it.column_values[c.id] = sample;
   };
-  const bTrab = boards.find(b => b.id === 'b-trab');
+  const bTrab = boards.find(b => b.id === 'b-trab' || b.template === 'tpl-trabalhos');
   if (bTrab && !bTrab.columns.some(c => c.type === 'code')) {
     bTrab.columns.push(col(uid(), 'code', 'Código'));
     setSample(bTrab, 'Lista 6', SAMPLE_CODE.python);
     setSample(bTrab, 'Laboratório — Consultas SQL', SAMPLE_CODE.sql);
     changed = true;
   }
-  const bTcc = boards.find(b => b.id === 'b-tcc');
+  const bTcc = boards.find(b => b.id === 'b-tcc' || b.template === 'tpl-tcc');
   if (bTcc && !bTcc.columns.some(c => c.type === 'code')) {
     bTcc.columns.push(col(uid(), 'code', 'Código'));
     setSample(bTcc, 'Protótipo', SAMPLE_CODE.js);
@@ -114,7 +114,7 @@ const TEMPLATES = [
     },
   },
   {
-    id: 'tpl-branco', name: 'Em branco', emoji: '📝', desc: 'Um quadro simples para começar do zero.',
+    id: 'tpl-trabalhos', name: 'Trabalhos e Provas', emoji: '📚', desc: 'Entregas, prazos e notas por disciplina — visão do estudante.',
     build(T) {
       const g1 = mkGroup('g-cal', 'Cálculo II', '#579bfc', 10), g2 = mkGroup('g-poo', 'Programação Orientada a Objetos', '#00c875', 20),
         g3 = mkGroup('g-bd', 'Banco de Dados', '#a25ddc', 30), g4 = mkGroup('g-mp', 'Metodologia de Pesquisa', '#fdab3d', 40);
